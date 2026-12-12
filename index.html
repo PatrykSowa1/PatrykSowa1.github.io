@@ -27,9 +27,87 @@
     </header>
 
     <main class="content">
-      <p class="hint">Przeciągnij <span class="hint-grip">⠿</span>, żeby zmienić kolejność na ekranie. Odznacz, żeby pulpit był pomijany.</p>
+      <p class="hint">Przeciągnij <span class="hint-grip">⠿</span>, żeby zmienić kolejność na ekranie. Odznacz, żeby pulpit był pomijany. Dotknij nazwy, żeby otworzyć opcje.</p>
       <ul id="pulpit-list" class="list"></ul>
       <p id="offline-note" class="note hidden">Brak połączenia z serwerem — zmiany zapiszą się, gdy połączenie wróci.</p>
+    </main>
+  </section>
+
+  <!-- Opcje jednego pulpitu -->
+  <section id="view-pulpit" class="view hidden">
+    <header class="bar">
+      <button id="btn-pulpit-back" class="icon-btn" aria-label="Wróć">
+        <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
+      </button>
+      <div class="title">
+        <h1 id="pulpit-title">—</h1>
+        <p class="sub" id="pulpit-sub">—</p>
+      </div>
+      <span class="icon-btn spacer"></span>
+    </header>
+    <main class="content">
+      <div class="card stack">
+        <label class="row-toggle">
+          <span>
+            <span class="row-name">Pokazuj w kolejce</span>
+            <span class="row-desc">Przyciski na ekranie przełączają tylko włączone pulpity</span>
+          </span>
+          <span class="switch"><input type="checkbox" id="pulpit-on"><span class="slider"></span></span>
+        </label>
+        <button id="btn-show-now" class="primary">Pokaż teraz na ekranie</button>
+      </div>
+
+      <!-- Zegar i wiadomość -->
+      <div class="opts hidden" data-for="zegar">
+        <h2>Wiadomość</h2>
+        <div class="card stack">
+          <textarea id="msg-text" rows="3" maxlength="120" placeholder="Napisz coś…"></textarea>
+          <div class="swatches" id="msg-colors"></div>
+          <button id="btn-msg-send" class="primary">Wyślij wiadomość</button>
+          <p class="row-desc">Wiadomość pojawia się na obu ekranach. Puste pole = brak wiadomości.</p>
+        </div>
+        <h2>Kolor zegara</h2>
+        <div class="card stack">
+          <div class="swatches" id="clock-colors"></div>
+          <p class="row-desc">Tylko na tym ekranie.</p>
+        </div>
+      </div>
+
+      <!-- Wynik meczu -->
+      <div class="opts hidden" data-for="wynik">
+        <h2>Mecz</h2>
+        <div class="card">
+          <p class="row-desc">Na razie pokazuje przykładowy wynik Ruch – Warta. Wybór drużyny i wyniki na żywo – wkrótce.</p>
+        </div>
+      </div>
+
+      <!-- Zdjęcie -->
+      <div class="opts hidden" data-for="zdjecie">
+        <h2>Nowe zdjęcie</h2>
+        <div class="card stack">
+          <label class="file-btn">
+            <input type="file" id="photo-file" accept="image/*">
+            <span>Wybierz zdjęcie z telefonu</span>
+          </label>
+          <div id="photo-preview-wrap" class="preview-wrap hidden">
+            <canvas id="photo-preview" width="64" height="64"></canvas>
+            <p class="row-desc">Tak będzie wyglądać na ekranie (64×64 punkty, środek zdjęcia).</p>
+          </div>
+          <button id="btn-photo-send" class="primary" disabled>Wyślij na ekran</button>
+        </div>
+        <h2>Zapisane zdjęcie</h2>
+        <div class="card">
+          <button id="btn-photo-delete" class="danger">Usuń zdjęcie z ekranu</button>
+        </div>
+      </div>
+
+      <!-- Kod QR -->
+      <div class="opts hidden" data-for="qr">
+        <h2>Kod QR</h2>
+        <div class="card">
+          <p class="row-desc">Zeskanuj kod telefonem, żeby otworzyć tę aplikację bez logowania. Po 60 sekundach ekran sam wraca do zegara.</p>
+        </div>
+      </div>
     </main>
   </section>
 
