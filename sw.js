@@ -1,6 +1,6 @@
 // Pixel Messenger - pamięć podręczna aplikacji (działa szybko i otwiera się także przy słabym zasięgu).
 // Przy każdej nowej wersji aplikacji zmień CACHE, żeby telefony pobrały nowe pliki.
-const CACHE = "pm-app-0.2.2";
+const CACHE = "pm-app-0.2.3";
 const FILES = [
   "./",
   "index.html",
@@ -31,8 +31,10 @@ self.addEventListener("activate", (e) => {
 // Najpierw sieć (świeża wersja), a bez sieci - kopia z pamięci telefonu
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
+  // cache: "no-cache" = zawsze zapytaj serwer o świeżą wersję (bez 10-minutowej pamięci przeglądarki)
+  const req = e.request.mode === "navigate" ? fetch(e.request.url, { cache: "no-cache" }) : fetch(e.request, { cache: "no-cache" });
   e.respondWith(
-    fetch(e.request)
+    req
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
