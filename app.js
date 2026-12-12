@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.2";
+const APP_VERSION = "0.2.3";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -466,6 +466,25 @@ function toast(text) {
   toastTimer = setTimeout(() => t.classList.add("hidden"), 1800);
 }
 
+// ---------- samoaktualizacja aplikacji ----------
+// Telefon (zwłaszcza iPhone z ikoną na ekranie głównym) potrafi długo trzymać starą wersję.
+// Przy starcie i przy każdym powrocie do aplikacji sprawdzamy version.json; inna wersja = wyczyść i przeładuj.
+
+async function checkAppVersion() {
+  try {
+    const r = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" });
+    const v = (await r.json()).v;
+    if (!v || v === APP_VERSION) return;
+    if (sessionStorage.getItem("pm_reloaded_for") === v) return;  // już próbowaliśmy - bez pętli
+    sessionStorage.setItem("pm_reloaded_for", v);
+    if ("serviceWorker" in navigator) {
+      for (const reg of await navigator.serviceWorker.getRegistrations()) await reg.unregister();
+    }
+    if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+    location.reload();
+  } catch (e) { /* bez internetu - zostaje obecna wersja */ }
+}
+
 // ---------- start ----------
 
 function init() {
@@ -507,6 +526,8 @@ function init() {
     show("view-nokey");
   });
 
+  checkAppVersion();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkAppVersion(); });
   $("btn-scan").addEventListener("click", startScan);
   $("btn-scan-stop").addEventListener("click", stopScan);
 
