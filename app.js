@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.0";
+const APP_VERSION = "0.2.1";
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -35,31 +35,93 @@ const state = {
 
 // ---------- dostęp (z linku albo z pamięci telefonu) ----------
 
-function readAccess() {
-  // Kod QR z ekranu: "#<numer ekranu>.<hasło>" (albo sam numer ekranu)
-  const qr = location.hash.match(/^#(\d+)(?:\.(.+))?$/);
+// Aplikacja otwarta z ikony na ekranie głównym (a nie w przeglądarce)
+const STANDALONE = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
+// Zapisuje dostęp z fragmentu linku ("#6474.haslo" albo "#h=..&u=..&p=..&e=.."). true = był w nim dostęp.
+function saveAccessFromHash(h) {
+  const qr = h.match(/^#?(\d+)(?:\.(.+))?$/);
   if (qr) {
     localStorage.setItem(DEVICE_KEY, qr[1]);
-    history.replaceState(null, "", location.pathname);  // usuń hasło z paska adresu
     if (qr[2]) {
-      const acc = { h: DEFAULT_HOST, u: DEFAULT_USER, p: decodeURIComponent(qr[2]) };
-      localStorage.setItem(STORE_KEY, JSON.stringify(acc));
-      return acc;
+      localStorage.setItem(STORE_KEY, JSON.stringify({ h: DEFAULT_HOST, u: DEFAULT_USER, p: decodeURIComponent(qr[2]) }));
+      return true;
     }
+    return false;
   }
-  const hash = new URLSearchParams(location.hash.slice(1));
+  const hash = new URLSearchParams(h.replace(/^#/, ""));
+  if (hash.get("e")) localStorage.setItem(DEVICE_KEY, hash.get("e"));  // sam numer ekranu (np. z tagu NFC)
   if (hash.get("h") && hash.get("u") && hash.get("p")) {
-    const acc = { h: hash.get("h"), u: hash.get("u"), p: hash.get("p") };
-    localStorage.setItem(STORE_KEY, JSON.stringify(acc));
-    if (hash.get("e")) localStorage.setItem(DEVICE_KEY, hash.get("e"));
-    history.replaceState(null, "", location.pathname);  // usuń hasło z paska adresu
-    return acc;
+    localStorage.setItem(STORE_KEY, JSON.stringify({ h: hash.get("h"), u: hash.get("u"), p: hash.get("p") }));
+    return true;
   }
-  if (hash.get("e")) {  // sam numer ekranu (np. z tagu NFC)
-    localStorage.setItem(DEVICE_KEY, hash.get("e"));
-    history.replaceState(null, "", location.pathname);
+  return false;
+}
+
+function readAccess() {
+  if (location.hash.length > 1) saveAccessFromHash(location.hash);
+  let acc = null;
+  try { acc = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) { acc = null; }
+  const dev = localStorage.getItem(DEVICE_KEY);
+  if (STANDALONE || !acc) {
+    if (location.hash) history.replaceState(null, "", location.pathname);
+  } else if (acc.h === DEFAULT_HOST && acc.u === DEFAULT_USER && dev) {
+    // W przeglądarce dostęp zostaje w adresie: iPhone przy "Dodaj do ekranu początkowego" zapamiętuje
+    // adres strony, a aplikacja z ikony ma osobną pamięć - bez tego nie miałaby dostępu do ekranu.
+    history.replaceState(null, "", `${location.pathname}#${dev}.${encodeURIComponent(acc.p)}`);
   }
-  try { return JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) { return null; }
+  return acc;
+}
+
+// ---------- skanowanie kodu QR aparatem (gdy aplikacja nie ma jeszcze dostępu) ----------
+
+let scanStream = null;
+
+function stopScan() {
+  if (scanStream) scanStream.getTracks().forEach((t) => t.stop());
+  scanStream = null;
+  $("scan-wrap").classList.add("hidden");
+  $("btn-scan").classList.remove("hidden");
+}
+
+async function startScan() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast("Ten telefon nie pozwala na użycie aparatu"); return; }
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+  } catch (e) {
+    toast("Brak zgody na aparat");
+    return;
+  }
+  const video = $("scan-video");
+  video.srcObject = scanStream;
+  await video.play().catch(() => {});
+  $("btn-scan").classList.add("hidden");
+  $("scan-wrap").classList.remove("hidden");
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const tick = () => {
+    if (!scanStream) return;
+    if (video.readyState >= 2 && video.videoWidth) {
+      const s = Math.min(640 / video.videoWidth, 1);
+      canvas.width = Math.round(video.videoWidth * s);
+      canvas.height = Math.round(video.videoHeight * s);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      // ekran LED świeci jasnymi kropkami na czarnym tle - próbujemy też wersji odwróconej
+      const code = jsQR(img.data, img.width, img.height, { inversionAttempts: "attemptBoth" });
+      if (code && code.data) {
+        const i = code.data.indexOf("#");
+        if (i >= 0 && saveAccessFromHash(code.data.slice(i))) {
+          stopScan();
+          location.reload();  // start z nowym dostępem
+          return;
+        }
+        toast("To nie jest kod Pixel Messengera");
+      }
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
 }
 
 function deviceName(id) {
@@ -424,9 +486,13 @@ function init() {
     if (!confirm("Usunąć dostęp do ekranów z tego telefonu? Żeby wrócić, trzeba będzie znowu zeskanować kod QR.")) return;
     localStorage.removeItem(STORE_KEY);
     localStorage.removeItem(DEVICE_KEY);
+    history.replaceState(null, "", location.pathname);  // dostęp z adresu też znika
     if (state.client) state.client.end(true);
     show("view-nokey");
   });
+
+  $("btn-scan").addEventListener("click", startScan);
+  $("btn-scan-stop").addEventListener("click", stopScan);
 
   const acc = readAccess();
   if (!acc) { show("view-nokey"); return; }
