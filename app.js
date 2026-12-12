@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.3";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.4";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -271,10 +271,23 @@ function setupSortable() {
   });
 }
 
+// Nazwa pulpitu ze stanu ekranu ("ZEGAR", "KOD QR"...) -> nazwa w aplikacji małymi literami
+const SCREEN_NAMES = { "ZEGAR": "zegar", "WYNIK": "wynik meczu", "ZDJĘCIE": "zdjęcie", "KOD QR": "kod QR" };
+
 function renderHeader() {
   const d = state.device ? state.devices[state.device] : null;
   $("dev-name").textContent = state.device ? deviceName(state.device) : "Wybierz ekran w ustawieniach";
   $("dev-dot").classList.toggle("on", !!(d && d.online && state.connected));
+  // co jest teraz na drugim ekranie (tym, którym ten telefon nie steruje)
+  const others = [...new Set([...Object.keys(KNOWN), ...Object.keys(state.devices)])].filter((id) => id !== state.device);
+  const parts = others.map((id) => {
+    const o = state.devices[id];
+    const name = deviceName(id).toLowerCase();
+    if (!o) return state.connected ? `${name}: brak danych` : "";
+    if (!o.online) return `${name}: wyłączony`;
+    return `${name} pokazuje: ${SCREEN_NAMES[o.pulpit] || (o.pulpit || "?").toLowerCase()}`;
+  }).filter(Boolean);
+  $("other-info").textContent = parts.join(" · ");
 }
 
 function renderConn() {
@@ -504,6 +517,17 @@ function init() {
   });
   $("btn-show-now").addEventListener("click", () => {
     sendCmd({ cmd: "pulpit", value: state.openId }, "Pokazano na ekranie ✓");
+  });
+  $("btn-show-all").addEventListener("click", () => {
+    if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+    const ids = [...new Set([...Object.keys(KNOWN), ...Object.keys(state.devices)])];
+    let left = ids.length, failed = 0;
+    for (const id of ids) {
+      state.client.publish(`pm/dev/${id}/cmd`, JSON.stringify({ cmd: "pulpit", value: state.openId }), { qos: 1 }, (err) => {
+        if (err) failed++;
+        if (--left === 0) toast(failed ? "Nie udało się wysłać do wszystkich ekranów" : "Pokazano na wszystkich ekranach ✓");
+      });
+    }
   });
   $("btn-msg-send").addEventListener("click", sendMessage);
   $("photo-file").addEventListener("change", (e) => {
