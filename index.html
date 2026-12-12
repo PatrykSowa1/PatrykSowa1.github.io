@@ -142,8 +142,14 @@
     <main class="content center">
       <div class="big-icon">▦</div>
       <h1>Pixel Messenger</h1>
-      <p>Ta aplikacja nie ma jeszcze dostępu do ekranu.</p>
-      <p>Zeskanuj kod QR z ekranu albo otwórz link, który dostałeś.</p>
+      <p>Połącz aplikację z ekranem: na ekranie wybierz pulpit <b>KOD QR</b> i zeskanuj go tutaj.</p>
+      <div class="card stack scan-card">
+        <button id="btn-scan" class="primary">Zeskanuj kod QR z ekranu</button>
+        <div id="scan-wrap" class="scan-wrap hidden">
+          <video id="scan-video" playsinline muted></video>
+          <button id="btn-scan-stop" class="file-btn">Anuluj</button>
+        </div>
+      </div>
     </main>
   </section>
 
@@ -151,6 +157,7 @@
 
   <script src="vendor/mqtt.min.js"></script>
   <script src="vendor/Sortable.min.js"></script>
+  <script src="vendor/jsQR.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
