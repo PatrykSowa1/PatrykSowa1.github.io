@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.1";
+const APP_VERSION = "0.2.2";
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -305,6 +305,20 @@ function renderDevices() {
   }
 }
 
+// ---------- ręczna aktualizacja programu na wszystkich ekranach ----------
+
+function updateAll() {
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  const ids = [...new Set([...Object.keys(KNOWN), ...Object.keys(state.devices)])];
+  let left = ids.length, failed = 0;
+  for (const id of ids) {
+    state.client.publish(`pm/dev/${id}/cmd`, JSON.stringify({ cmd: "ota_check" }), { qos: 1 }, (err) => {
+      if (err) failed++;
+      if (--left === 0) toast(failed ? "Nie udało się wysłać do wszystkich ekranów" : "Ekrany sprawdzają aktualizacje ✓");
+    });
+  }
+}
+
 // ---------- opcje jednego pulpitu ----------
 
 const COLORS = ["#ffffff", "#ff3030", "#ff8c00", "#ffd400", "#30e060", "#00d8ff", "#3070ff", "#ff50c0", "#a050ff"];
@@ -456,6 +470,8 @@ function toast(text) {
 
 function init() {
   $("app-version").textContent = APP_VERSION;
+  $("app-version-2").textContent = APP_VERSION + (STANDALONE ? " · z ikony" : " · w przeglądarce");
+  $("btn-update").addEventListener("click", updateAll);
   $("btn-settings").addEventListener("click", () => { renderDevices(); show("view-settings"); });
   $("btn-back").addEventListener("click", () => show("view-main"));
   $("btn-pulpit-back").addEventListener("click", () => history.back());  // -> popstate -> closePulpit
