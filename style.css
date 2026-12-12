@@ -185,6 +185,10 @@ textarea:focus { outline: none; border-color: var(--accent); }
   background: #000; border-radius: 6px;
 }
 
+.scan-card { margin-top: 24px; text-align: left; }
+.scan-wrap { display: flex; flex-direction: column; gap: 12px; }
+.scan-wrap video { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: #000; }
+
 .toast {
   position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 24px);
   transform: translateX(-50%);
