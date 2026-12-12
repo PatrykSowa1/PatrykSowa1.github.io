@@ -212,6 +212,8 @@ textarea:focus { outline: none; border-color: var(--accent); }
 .tl-del { width: 44px; height: 44px; flex: none; background: none; border: 0; color: var(--danger); font-size: 22px; cursor: pointer; border-radius: 10px; }
 .tl-del:active { background: rgba(255, 92, 92, .12); }
 .tl-add { margin-top: 10px; }
+.tl-row.flash { animation: tl-flash 1.2s ease-out; }
+@keyframes tl-flash { from { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); } to { border-color: var(--line); box-shadow: none; } }
 .tl-save { margin-top: 24px; }
 
 .toast {
