@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.1.2";
+const APP_VERSION = "0.2.0";
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -82,6 +82,7 @@ function connect(acc) {
   client.on("connect", () => {
     state.connected = true;
     client.subscribe("pm/dev/+/status", { qos: 1 });
+    client.subscribe("pm/shared/text", { qos: 1 });
     if (state.device) client.subscribe(`pm/dev/${state.device}/pulpits`, { qos: 1 });
     renderConn();
   });
@@ -94,11 +95,15 @@ function connect(acc) {
     let data;
     try { data = JSON.parse(new TextDecoder().decode(payload)); } catch (e) { return; }
 
-    if (what === "status") {
+    if (topic === "pm/shared/text") {
+      state.sharedText = data;
+      if (state.openId === "zegar") fillZegar(false);
+    } else if (what === "status") {
       state.devices[id] = data;
       if (!state.device && data.online) selectDevice(id);  // pierwszy ekran, jaki się zgłosi
       renderDevices();
       renderHeader();
+      if (id === state.device && state.openId === "zegar") renderSwatches("clock-colors", data.clock_color, sendClockColor);
     } else if (what === "pulpits" && id === state.device) {
       applyConfig(data);
     }
@@ -167,9 +172,12 @@ function renderList() {
     li.dataset.id = it.id;
     li.innerHTML = `
       <span class="handle" aria-label="Przeciągnij, aby zmienić kolejność">⠿</span>
-      <div class="item-body">
-        <div class="item-name"></div>
-        <div class="item-desc"></div>
+      <div class="item-body tap" role="button" aria-label="Opcje pulpitu">
+        <div class="item-text">
+          <div class="item-name"></div>
+          <div class="item-desc"></div>
+        </div>
+        <span class="chev">›</span>
       </div>
       <label class="check" aria-label="Pokazuj ten pulpit">
         <input type="checkbox" ${it.on ? "checked" : ""}>
@@ -177,6 +185,7 @@ function renderList() {
       </label>`;
     li.querySelector(".item-name").textContent = p.name;
     li.querySelector(".item-desc").textContent = p.desc;
+    li.querySelector(".item-body").addEventListener("click", () => openPulpit(it.id));
     li.querySelector("input").addEventListener("change", (e) => {
       it.on = e.target.checked;
       li.classList.toggle("off", !it.on);
@@ -234,8 +243,141 @@ function renderDevices() {
   }
 }
 
+// ---------- opcje jednego pulpitu ----------
+
+const COLORS = ["#ffffff", "#ff3030", "#ff8c00", "#ffd400", "#30e060", "#00d8ff", "#3070ff", "#ff50c0", "#a050ff"];
+
+function sendCmd(obj, okText) {
+  if (!state.client || !state.connected || !state.device) { toast("Brak połączenia z serwerem"); return; }
+  state.client.publish(`pm/dev/${state.device}/cmd`, JSON.stringify(obj), { qos: 1 }, (err) => {
+    toast(err ? "Nie udało się wysłać" : okText);
+  });
+}
+
+function renderSwatches(boxId, current, onPick) {
+  const box = $(boxId);
+  box.innerHTML = "";
+  const cur = (current || "").toLowerCase();
+  for (const c of COLORS) {
+    const b = document.createElement("button");
+    b.className = "swatch" + (c === cur ? " sel" : "");
+    b.style.background = c;
+    b.setAttribute("aria-label", `Kolor ${c}`);
+    b.addEventListener("click", () => {
+      for (const s of box.children) s.classList.remove("sel");
+      b.classList.add("sel");
+      onPick(c);
+    });
+    box.appendChild(b);
+  }
+}
+
+let msgColor = "#ffffff";
+function fillZegar(withText = true) {
+  const t = state.sharedText || {};
+  if (withText) $("msg-text").value = t.text || "";
+  msgColor = (t.color || msgColor).toLowerCase();
+  renderSwatches("msg-colors", msgColor, (c) => { msgColor = c; });
+  const d = state.devices[state.device];
+  renderSwatches("clock-colors", d && d.clock_color, sendClockColor);
+}
+
+function sendClockColor(c) {
+  sendCmd({ cmd: "clock_color", value: c }, "Kolor zegara zmieniony ✓");
+}
+
+function sendMessage() {
+  const text = $("msg-text").value.trim();
+  if (new TextEncoder().encode(text).length > 250) { toast("Wiadomość jest za długa"); return; }
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  // retained: ekran dostanie wiadomość także po włączeniu
+  state.client.publish("pm/shared/text", JSON.stringify({ text, color: msgColor }), { qos: 1, retain: true }, (err) => {
+    toast(err ? "Nie udało się wysłać" : (text ? "Wiadomość wysłana ✓" : "Wiadomość usunięta ✓"));
+  });
+}
+
+function openPulpit(id) {
+  const it = state.items.find((i) => i.id === id);
+  if (!it) return;
+  state.openId = id;
+  $("pulpit-title").textContent = PULPITS[id].name;
+  $("pulpit-sub").textContent = state.device ? deviceName(state.device) : "";
+  $("pulpit-on").checked = it.on;
+  for (const el of document.querySelectorAll(".opts")) el.classList.toggle("hidden", el.dataset.for !== id);
+  if (id === "zegar") fillZegar();
+  history.pushState({ pulpit: id }, "");  // żeby systemowe "wstecz" wracało do listy, a nie zamykało aplikację
+  show("view-pulpit");
+}
+
+function closePulpit() {
+  state.openId = null;
+  show("view-main");
+}
+
+// ---------- zdjęcie: przycięcie do 64x64 i zamiana na format ekranu (RGB565) ----------
+
+let photoBytes = null;
+
+function loadPhoto(file) {
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    URL.revokeObjectURL(url);
+    // środek zdjęcia, kwadrat
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    let src = document.createElement("canvas");
+    let size = side;
+    src.width = src.height = size;
+    src.getContext("2d").drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, side, side);
+    // zmniejszanie po połowie = gładszy wynik niż od razu do 64 px
+    while (size / 2 >= 64) {
+      const next = document.createElement("canvas");
+      next.width = next.height = Math.floor(size / 2);
+      const ctx = next.getContext("2d");
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(src, 0, 0, next.width, next.height);
+      src = next;
+      size = next.width;
+    }
+    const out = $("photo-preview");
+    const ctx = out.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(src, 0, 0, 64, 64);
+    const px = ctx.getImageData(0, 0, 64, 64);
+    const d = px.data;
+    const bytes = new Uint8Array(64 * 64 * 2);
+    for (let i = 0, j = 0; i < d.length; i += 4, j += 2) {
+      // mocniejsze kolory - diody LED wyglądają wtedy lepiej (jak w narzędziu na komputerze)
+      const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const r = Math.max(0, Math.min(255, Math.round(l + (d[i] - l) * 1.3)));
+      const g = Math.max(0, Math.min(255, Math.round(l + (d[i + 1] - l) * 1.3)));
+      const b = Math.max(0, Math.min(255, Math.round(l + (d[i + 2] - l) * 1.3)));
+      d[i] = r; d[i + 1] = g; d[i + 2] = b;
+      const v = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+      bytes[j] = v & 0xff;
+      bytes[j + 1] = v >> 8;
+    }
+    ctx.putImageData(px, 0, 0);
+    photoBytes = bytes;
+    $("photo-preview-wrap").classList.remove("hidden");
+    $("btn-photo-send").disabled = false;
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); toast("Nie udało się otworzyć zdjęcia"); };
+  img.src = url;
+}
+
+function sendPhoto() {
+  if (!photoBytes) return;
+  if (!state.client || !state.connected || !state.device) { toast("Brak połączenia z serwerem"); return; }
+  $("btn-photo-send").disabled = true;
+  state.client.publish(`pm/dev/${state.device}/image`, photoBytes, { qos: 1 }, (err) => {
+    $("btn-photo-send").disabled = false;
+    toast(err ? "Nie udało się wysłać" : "Zdjęcie wysłane ✓");
+  });
+}
+
 function show(view) {
-  for (const v of ["view-main", "view-settings", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
+  for (const v of ["view-main", "view-settings", "view-pulpit", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
   window.scrollTo(0, 0);
 }
 
@@ -254,6 +396,30 @@ function init() {
   $("app-version").textContent = APP_VERSION;
   $("btn-settings").addEventListener("click", () => { renderDevices(); show("view-settings"); });
   $("btn-back").addEventListener("click", () => show("view-main"));
+  $("btn-pulpit-back").addEventListener("click", () => history.back());  // -> popstate -> closePulpit
+  $("pulpit-on").addEventListener("change", (e) => {
+    const it = state.items.find((i) => i.id === state.openId);
+    if (!it) return;
+    it.on = e.target.checked;
+    save();
+    renderList();
+    e.target.checked = it.on;  // save() może z powrotem włączyć zegar
+  });
+  $("btn-show-now").addEventListener("click", () => {
+    sendCmd({ cmd: "pulpit", value: state.openId }, "Pokazano na ekranie ✓");
+  });
+  $("btn-msg-send").addEventListener("click", sendMessage);
+  $("photo-file").addEventListener("change", (e) => {
+    if (e.target.files && e.target.files[0]) loadPhoto(e.target.files[0]);
+    e.target.value = "";
+  });
+  $("btn-photo-send").addEventListener("click", sendPhoto);
+  $("btn-photo-delete").addEventListener("click", () => {
+    if (!confirm("Usunąć zdjęcie z ekranu?")) return;
+    sendCmd({ cmd: "photo_delete" }, "Zdjęcie usunięte ✓");
+  });
+  // systemowy przycisk/gest "wstecz" w opcjach pulpitu wraca do listy
+  window.addEventListener("popstate", () => { if (state.openId) closePulpit(); });
   $("btn-forget").addEventListener("click", () => {
     if (!confirm("Usunąć dostęp do ekranów z tego telefonu? Żeby wrócić, trzeba będzie znowu zeskanować kod QR.")) return;
     localStorage.removeItem(STORE_KEY);
