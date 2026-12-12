@@ -113,6 +113,39 @@
     </main>
   </section>
 
+  <!-- Harmonogram jasności -->
+  <section id="view-schedule" class="view hidden">
+    <header class="bar">
+      <button id="btn-schedule-back" class="icon-btn" aria-label="Wróć">
+        <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
+      </button>
+      <div class="title">
+        <h1>Harmonogram</h1>
+        <p class="sub" id="schedule-sub">—</p>
+      </div>
+      <span class="icon-btn spacer"></span>
+    </header>
+    <main class="content">
+      <div class="timeline-card card">
+        <div id="timeline" class="timeline"></div>
+        <div class="timeline-ticks"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+        <div id="timeline-now" class="row-desc"></div>
+      </div>
+
+      <h2>Zmiany jasności</h2>
+      <p class="hint">Od podanej godziny ekran świeci tak, aż do następnej zmiany. Ostatnia zmiana trwa przez północ aż do pierwszej.</p>
+      <ul id="tl-list" class="list"></ul>
+      <p id="tl-empty" class="note hidden">Brak harmonogramu – jasność ustawia się automatycznie (dzień, wieczór od zachodu słońca, noc 22:00–6:00).</p>
+      <button id="btn-tl-add" class="file-btn tl-add">+ Dodaj zmianę</button>
+
+      <div class="card stack tl-save">
+        <button id="btn-tl-save" class="primary">Zapisz na tym ekranie</button>
+        <button id="btn-tl-save-all" class="file-btn">Zapisz na wszystkich ekranach</button>
+        <button id="btn-tl-clear" class="danger">Usuń harmonogram</button>
+      </div>
+    </main>
+  </section>
+
   <!-- Ustawienia -->
   <section id="view-settings" class="view hidden">
     <header class="bar">
@@ -130,6 +163,19 @@
       <div class="card">
         <p><span id="conn-dot" class="dot"></span><span id="conn-text">—</span></p>
       </div>
+
+      <h2>Jasność</h2>
+      <ul class="list">
+        <li class="item" id="btn-schedule">
+          <div class="item-body tap">
+            <div class="item-text">
+              <div class="item-name">Harmonogram</div>
+              <div class="item-desc" id="schedule-summary">Jasność o różnych porach dnia</div>
+            </div>
+            <span class="chev">›</span>
+          </div>
+        </li>
+      </ul>
 
       <h2>Aktualizacje</h2>
       <div class="card stack">
