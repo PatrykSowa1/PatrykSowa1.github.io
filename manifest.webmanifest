@@ -3,7 +3,6 @@
   "short_name": "Pixel",
   "description": "Sterowanie ekranami Pixel Messenger",
   "lang": "pl",
-  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#0e1116",
