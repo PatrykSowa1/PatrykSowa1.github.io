@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.5";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.6";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -415,14 +415,36 @@ function renderTlList() {
       <select aria-label="Jasność">${opts.join("")}</select>
       <button class="tl-del" aria-label="Usuń">✕</button>`;
     li.querySelector(".tl-swatch").style.background = tlColor(p);
-    li.querySelector("input").addEventListener("change", (e) => {
-      const [h, mi] = (e.target.value || "00:00").split(":").map(Number);
+    li._point = p;
+    if (tl.flash === p) {
+      li.classList.add("flash");
+      tl.flash = null;
+    }
+    const inp = li.querySelector("input");
+    // Godzina zmienia się od razu (oś czasu też), a lista układa się chronologicznie po zakończeniu
+    // wybierania godziny - przestawianie wierszy w trakcie zamykałoby iPhone'owi kółko wyboru.
+    const applyTime = () => {
+      if (!inp.value) return;
+      const [h, mi] = inp.value.split(":").map(Number);
       const t = h * 60 + mi;
-      if (tl.points.some((o) => o !== p && o.t === t)) { toast("O tej godzinie jest już zmiana"); e.target.value = hhmm(p.t); return; }
+      if (t === p.t) return;
+      if (tl.points.some((o) => o !== p && o.t === t)) { toast("O tej godzinie jest już zmiana"); inp.value = hhmm(p.t); return; }
       p.t = t;
       tl.dirty = true;
-      renderSchedule();
-    });
+      renderTimeline();
+    };
+    const resort = () => {
+      applyTime();
+      const order = tlSorted();
+      const shown = [...ul.children].map((row) => row._point);
+      if (order.some((o, i) => o !== shown[i])) {
+        tl.flash = p;  // wiersz, który się przesunął, mignie
+        renderTlList();
+      }
+    };
+    inp.addEventListener("input", applyTime);
+    inp.addEventListener("change", () => { applyTime(); if (document.activeElement !== inp) resort(); });
+    inp.addEventListener("blur", resort);
     li.querySelector("select").addEventListener("change", (e) => {
       if (e.target.value === "night") { p.night = true; delete p.v; } else { p.night = false; p.v = Number(e.target.value); }
       tl.dirty = true;
@@ -466,7 +488,9 @@ function addTlPoint() {
   const pts = tlSorted();
   let t = pts.length ? (pts[pts.length - 1].t + 60) % 1440 : 6 * 60;
   while (tl.points.some((p) => p.t === t)) t = (t + 60) % 1440;
-  tl.points.push({ t, night: false, v: 100 });
+  const np = { t, night: false, v: 100 };
+  tl.points.push(np);
+  tl.flash = np;  // nowa pozycja mignie na swoim miejscu na liście
   tl.dirty = true;
   renderSchedule();
 }
