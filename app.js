@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.4";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.5";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -31,6 +31,7 @@ const state = {
   items: DEFAULT_ORDER.map((id) => ({ id, on: true })),
   haveConfig: false,
   sortable: null,
+  timelines: {},          // id -> [{t, night} | {t, v}] (harmonogram jasności zapisany na serwerze)
 };
 
 // ---------- dostęp (z linku albo z pamięci telefonu) ----------
@@ -145,6 +146,7 @@ function connect(acc) {
     state.connected = true;
     client.subscribe("pm/dev/+/status", { qos: 1 });
     client.subscribe("pm/shared/text", { qos: 1 });
+    client.subscribe("pm/dev/+/timeline", { qos: 1 });
     if (state.device) client.subscribe(`pm/dev/${state.device}/pulpits`, { qos: 1 });
     renderConn();
   });
@@ -160,6 +162,12 @@ function connect(acc) {
     if (topic === "pm/shared/text") {
       state.sharedText = data;
       if (state.openId === "zegar") fillZegar(false);
+    } else if (what === "timeline") {
+      state.timelines[id] = Array.isArray(data.points) ? data.points : [];
+      if (id === state.device) {
+        renderScheduleSummary();
+        if (tl.open && !tl.dirty) loadSchedule();
+      }
     } else if (what === "status") {
       state.devices[id] = data;
       if (!state.device && data.online) selectDevice(id);  // pierwszy ekran, jaki się zgłosi
@@ -332,6 +340,157 @@ function updateAll() {
   }
 }
 
+// ---------- harmonogram jasności ----------
+
+const TL_LEVELS = [1, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+const tl = { open: false, dirty: false, points: [] };
+
+const hhmm = (t) => `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+const tlLabel = (p) => (p.night ? "Tryb nocny" : `${p.v}%`);
+const tlColor = (p) => (p.night ? "#1d2a55" : `hsl(45, 100%, ${Math.round(22 + p.v * 0.43)}%)`);
+
+function tlSorted() {
+  return [...tl.points].sort((a, b) => a.t - b.t);
+}
+
+// Co obowiązuje o danej minucie doby
+function tlAt(points, minute) {
+  if (!points.length) return null;
+  let cur = points[points.length - 1];
+  for (const p of points) if (p.t <= minute) cur = p;
+  return cur;
+}
+
+function renderScheduleSummary() {
+  const pts = state.timelines[state.device] || [];
+  $("schedule-summary").textContent = pts.length
+    ? `${pts.length} ${pts.length === 1 ? "zmiana" : pts.length < 5 ? "zmiany" : "zmian"} jasności w ciągu doby`
+    : "Automatyczna (wg słońca)";
+}
+
+function renderTimeline() {
+  const box = $("timeline");
+  box.innerHTML = "";
+  const pts = tlSorted();
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  if (!pts.length) {
+    $("timeline-now").textContent = "Jasność automatyczna";
+  } else {
+    // odcinki: [0, pierwszy) = ostatni punkt z poprzedniej doby, dalej od punktu do punktu
+    const segs = [];
+    if (pts[0].t > 0) segs.push({ from: 0, to: pts[0].t, p: pts[pts.length - 1] });
+    pts.forEach((p, i) => segs.push({ from: p.t, to: i + 1 < pts.length ? pts[i + 1].t : 1440, p }));
+    for (const s of segs) {
+      if (s.to <= s.from) continue;
+      const d = document.createElement("div");
+      d.className = "seg" + (s.p.night ? " night" : "");
+      d.style.left = `${(s.from / 1440) * 100}%`;
+      d.style.width = `${((s.to - s.from) / 1440) * 100}%`;
+      if (!s.p.night) d.style.background = tlColor(s.p);
+      if (s.to - s.from >= 120) d.textContent = s.p.night ? "☾" : `${s.p.v}%`;
+      box.appendChild(d);
+    }
+    $("timeline-now").textContent = `Teraz (${hhmm(nowMin)}): ${tlLabel(tlAt(pts, nowMin))}`;
+  }
+  const m = document.createElement("div");
+  m.className = "now";
+  m.style.left = `calc(${(nowMin / 1440) * 100}% - 1px)`;
+  box.appendChild(m);
+}
+
+function renderTlList() {
+  const ul = $("tl-list");
+  ul.innerHTML = "";
+  const pts = tlSorted();
+  $("tl-empty").classList.toggle("hidden", pts.length > 0);
+  for (const p of pts) {
+    const li = document.createElement("li");
+    li.className = "item tl-row";
+    const opts = [`<option value="night"${p.night ? " selected" : ""}>☾ Tryb nocny</option>`]
+      .concat(TL_LEVELS.map((v) => `<option value="${v}"${!p.night && p.v === v ? " selected" : ""}>Jasność ${v}%</option>`));
+    if (!p.night && !TL_LEVELS.includes(p.v)) opts.push(`<option value="${p.v}" selected>Jasność ${p.v}%</option>`);
+    li.innerHTML = `<span class="tl-swatch"></span>
+      <input type="time" step="300" value="${hhmm(p.t)}" aria-label="Od godziny">
+      <select aria-label="Jasność">${opts.join("")}</select>
+      <button class="tl-del" aria-label="Usuń">✕</button>`;
+    li.querySelector(".tl-swatch").style.background = tlColor(p);
+    li.querySelector("input").addEventListener("change", (e) => {
+      const [h, mi] = (e.target.value || "00:00").split(":").map(Number);
+      const t = h * 60 + mi;
+      if (tl.points.some((o) => o !== p && o.t === t)) { toast("O tej godzinie jest już zmiana"); e.target.value = hhmm(p.t); return; }
+      p.t = t;
+      tl.dirty = true;
+      renderSchedule();
+    });
+    li.querySelector("select").addEventListener("change", (e) => {
+      if (e.target.value === "night") { p.night = true; delete p.v; } else { p.night = false; p.v = Number(e.target.value); }
+      tl.dirty = true;
+      renderSchedule();
+    });
+    li.querySelector(".tl-del").addEventListener("click", () => {
+      tl.points = tl.points.filter((o) => o !== p);
+      tl.dirty = true;
+      renderSchedule();
+    });
+    ul.appendChild(li);
+  }
+}
+
+function renderSchedule() {
+  renderTimeline();
+  renderTlList();
+}
+
+function loadSchedule() {
+  tl.points = (state.timelines[state.device] || []).map((p) => (p.night ? { t: p.t, night: true } : { t: p.t, night: false, v: p.v }));
+  tl.dirty = false;
+  renderSchedule();
+}
+
+function openSchedule() {
+  if (!state.device) { toast("Najpierw wybierz ekran"); return; }
+  $("schedule-sub").textContent = deviceName(state.device);
+  tl.open = true;
+  loadSchedule();
+  history.pushState({ schedule: true }, "");
+  show("view-schedule");
+}
+
+function closeSchedule() {
+  tl.open = false;
+  show("view-settings");
+}
+
+function addTlPoint() {
+  const pts = tlSorted();
+  let t = pts.length ? (pts[pts.length - 1].t + 60) % 1440 : 6 * 60;
+  while (tl.points.some((p) => p.t === t)) t = (t + 60) % 1440;
+  tl.points.push({ t, night: false, v: 100 });
+  tl.dirty = true;
+  renderSchedule();
+}
+
+function publishSchedule(ids, points, okText) {
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  const msg = JSON.stringify({ points: points.map((p) => (p.night ? { t: p.t, night: true } : { t: p.t, v: p.v })) });
+  let left = ids.length, failed = 0;
+  for (const id of ids) {
+    // retained: ekran dostanie harmonogram także po włączeniu
+    state.client.publish(`pm/dev/${id}/timeline`, msg, { qos: 1, retain: true }, (err) => {
+      if (err) failed++;
+      if (--left === 0) {
+        if (!failed) tl.dirty = false;
+        toast(failed ? "Nie udało się zapisać" : okText);
+      }
+    });
+  }
+}
+
+function allDeviceIds() {
+  return [...new Set([...Object.keys(KNOWN), ...Object.keys(state.devices)])];
+}
+
 // ---------- opcje jednego pulpitu ----------
 
 const COLORS = ["#ffffff", "#ff3030", "#ff8c00", "#ffd400", "#30e060", "#00d8ff", "#3070ff", "#ff50c0", "#a050ff"];
@@ -466,7 +625,7 @@ function sendPhoto() {
 }
 
 function show(view) {
-  for (const v of ["view-main", "view-settings", "view-pulpit", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
+  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
   window.scrollTo(0, 0);
 }
 
@@ -504,7 +663,7 @@ function init() {
   $("app-version").textContent = APP_VERSION;
   $("app-version-2").textContent = APP_VERSION + (STANDALONE ? " · z ikony" : " · w przeglądarce");
   $("btn-update").addEventListener("click", updateAll);
-  $("btn-settings").addEventListener("click", () => { renderDevices(); show("view-settings"); });
+  $("btn-settings").addEventListener("click", () => { renderDevices(); renderScheduleSummary(); show("view-settings"); });
   $("btn-back").addEventListener("click", () => show("view-main"));
   $("btn-pulpit-back").addEventListener("click", () => history.back());  // -> popstate -> closePulpit
   $("pulpit-on").addEventListener("change", (e) => {
@@ -539,8 +698,30 @@ function init() {
     if (!confirm("Usunąć zdjęcie z ekranu?")) return;
     sendCmd({ cmd: "photo_delete" }, "Zdjęcie usunięte ✓");
   });
-  // systemowy przycisk/gest "wstecz" w opcjach pulpitu wraca do listy
-  window.addEventListener("popstate", () => { if (state.openId) closePulpit(); });
+  // harmonogram jasności
+  $("btn-schedule").addEventListener("click", openSchedule);
+  $("btn-schedule-back").addEventListener("click", () => history.back());  // -> popstate -> closeSchedule
+  $("btn-tl-add").addEventListener("click", addTlPoint);
+  $("btn-tl-save").addEventListener("click", () => publishSchedule([state.device], tlSorted(), "Zapisano na ekranie ✓"));
+  $("btn-tl-save-all").addEventListener("click", () => publishSchedule(allDeviceIds(), tlSorted(), "Zapisano na wszystkich ekranach ✓"));
+  $("btn-tl-clear").addEventListener("click", () => {
+    if (!confirm("Usunąć harmonogram z tego ekranu? Jasność będzie ustawiać się automatycznie.")) return;
+    tl.points = [];
+    publishSchedule([state.device], [], "Harmonogram usunięty ✓");
+    renderSchedule();
+  });
+
+  // systemowy przycisk/gest "wstecz" wraca z podstron
+  window.addEventListener("popstate", () => {
+    if (state.openId) closePulpit();
+    else if (tl.open) {
+      if (tl.dirty && !confirm("Zmiany w harmonogramie nie są zapisane. Wyjść bez zapisywania?")) {
+        history.pushState({ schedule: true }, "");
+        return;
+      }
+      closeSchedule();
+    }
+  });
   $("btn-forget").addEventListener("click", () => {
     if (!confirm("Usunąć dostęp do ekranów z tego telefonu? Żeby wrócić, trzeba będzie znowu zeskanować kod QR.")) return;
     localStorage.removeItem(STORE_KEY);
