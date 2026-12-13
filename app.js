@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.11";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.12";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -620,24 +620,37 @@ function closePulpit() {
 // ---------- zdjęcie: przycięcie do 64x64 i zamiana na format ekranu (RGB565) ----------
 
 let photoBytes = null;
-let photoBase = null;  // ImageData 64x64 przed jasnością i nasyceniem
+let photoBase = null;  // ImageData 64x64 przed obróbką
 
-// Jasność i nasycenie z suwaków -> podgląd i bajty dla ekranu (RGB565, młodszy bajt pierwszy)
+// Automatyczna obróbka pod diody LED (bez suwaków):
+//  1. rozciągnięcie zakresu: najciemniejsze 2% -> czarne, najjaśniejsze 1% -> pełna jasność
+//     (zdjęcia z telefonu mają "szarą" czerń - na diodach wygląda to blado i mgliście)
+//  2. przyciemnienie półcieni (krzywa 1.25) - więcej kontrastu, mniej "wyprania"
+//  3. nasycenie kolorów 200%, jasność 100%
+const PHOTO_SAT = 2.0;
+const PHOTO_CURVE = 1.25;
+
 function processPhoto() {
   if (!photoBase) return;
-  const bright = Number($("photo-bright").value) / 100;
-  const sat = Number($("photo-sat").value) / 100;
-  $("photo-bright-val").textContent = `${$("photo-bright").value}%`;
-  $("photo-sat-val").textContent = `${$("photo-sat").value}%`;
-  const px = new ImageData(new Uint8ClampedArray(photoBase.data), 64, 64);
+  const src = photoBase.data;
+  const n = src.length / 4;
+  const lum = new Float32Array(n);
+  for (let i = 0; i < n; i++) lum[i] = 0.299 * src[i * 4] + 0.587 * src[i * 4 + 1] + 0.114 * src[i * 4 + 2];
+  const sorted = Float32Array.from(lum).sort();
+  const hi = Math.max(64, sorted[Math.floor(n * 0.99)]);
+  // najciemniejsze 2% -> czarne, ale najwyżej ~1,5x więcej kontrastu (bez przesady przy płaskich zdjęciach)
+  const lo = Math.max(0, Math.min(sorted[Math.floor(n * 0.02)], hi - 170));
+  const px = new ImageData(new Uint8ClampedArray(src), 64, 64);
   const d = px.data;
-  const bytes = new Uint8Array(64 * 64 * 2);
+  const bytes = new Uint8Array(n * 2);
   const clamp = (x) => Math.max(0, Math.min(255, Math.round(x)));
+  const level = (c) => 255 * Math.pow(Math.max(0, Math.min(1, (c - lo) / (hi - lo))), PHOTO_CURVE);
   for (let i = 0, j = 0; i < d.length; i += 4, j += 2) {
-    const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-    const r = clamp((l + (d[i] - l) * sat) * bright);
-    const g = clamp((l + (d[i + 1] - l) * sat) * bright);
-    const b = clamp((l + (d[i + 2] - l) * sat) * bright);
+    let r = level(d[i]), g = level(d[i + 1]), b = level(d[i + 2]);
+    const l = 0.299 * r + 0.587 * g + 0.114 * b;
+    r = clamp(l + (r - l) * PHOTO_SAT);
+    g = clamp(l + (g - l) * PHOTO_SAT);
+    b = clamp(l + (b - l) * PHOTO_SAT);
     d[i] = r; d[i + 1] = g; d[i + 2] = b;
     const v = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
     bytes[j] = v & 0xff;
@@ -645,19 +658,6 @@ function processPhoto() {
   }
   $("photo-preview").getContext("2d").putImageData(px, 0, 0);
   photoBytes = bytes;
-}
-
-function setupPhotoSliders() {
-  for (const id of ["photo-bright", "photo-sat"]) {
-    const el = $(id);
-    try { const v = localStorage.getItem("pm_" + id); if (v) el.value = v; } catch (e) { /* bez pamięci */ }
-    el.addEventListener("input", () => {
-      processPhoto();
-      try { localStorage.setItem("pm_" + id, el.value); } catch (e) { /* bez pamięci */ }
-    });
-  }
-  $("photo-bright-val").textContent = `${$("photo-bright").value}%`;
-  $("photo-sat-val").textContent = `${$("photo-sat").value}%`;
 }
 
 function loadPhoto(file) {
@@ -793,7 +793,6 @@ function init() {
     e.target.value = "";
   });
   $("btn-photo-send").addEventListener("click", sendPhoto);
-  setupPhotoSliders();
   $("btn-photo-delete").addEventListener("click", () => {
     if (!confirm("Usunąć zdjęcie ze wszystkich ekranów?")) return;
     cmdAll({ cmd: "photo_delete" }, "Zdjęcie usunięte z ekranów ✓");
