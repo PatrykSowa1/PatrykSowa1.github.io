@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.7";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.8";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -292,7 +292,8 @@ function renderHeader() {
     const o = state.devices[id];
     const name = deviceName(id).toLowerCase();
     if (!o) return state.connected ? `${name}: brak danych` : "";
-    if (!o.online) return `${name}: wyłączony`;
+    if (!o.online) return `${name}: odłączony`;
+    if (o.screen_off) return `${name}: wyłączony`;
     return `${name} pokazuje: ${SCREEN_NAMES[o.pulpit] || (o.pulpit || "?").toLowerCase()}`;
   }).filter(Boolean);
   $("other-info").textContent = parts.join(" · ");
