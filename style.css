@@ -182,6 +182,16 @@ textarea:focus { outline: none; border-color: var(--accent); }
 .swatch.sel { border-color: var(--bg); outline: 3px solid var(--text); }
 
 .preview-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.slider-row { width: 100%; display: flex; flex-direction: column; gap: 4px; }
+.slider-head { display: flex; justify-content: space-between; font-size: 14px; }
+.slider-head span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+.slider-row input[type="range"] { width: 100%; accent-color: var(--accent); height: 32px; }
+
+/* własny kolor: kółko z tęczą, pod spodem systemowy wybór koloru */
+.swatch.custom { position: relative; background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); overflow: hidden; }
+.swatch.custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; border: 0; padding: 0; cursor: pointer; }
+.swatch.custom::after { content: "+"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 20px; text-shadow: 0 0 3px #000; pointer-events: none; }
+
 .preview-wrap canvas {
   width: 192px; height: 192px;
   image-rendering: pixelated; image-rendering: crisp-edges;
