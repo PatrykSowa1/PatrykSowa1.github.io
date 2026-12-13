@@ -175,6 +175,13 @@ textarea:focus { outline: none; border-color: var(--accent); }
 .text-in { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 12px; border-radius: 12px;
   background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
 .text-in[type="datetime-local"] { min-height: 48px; -webkit-appearance: none; appearance: none; }
+.wifi-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.wifi-list li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px;
+  background: var(--panel-2); border: 1px solid var(--line); }
+.wifi-list .w-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wifi-list .w-on { color: var(--accent); font-size: 13px; }
+.wifi-list button { flex: none; padding: 6px 12px; border-radius: 10px; font: inherit; font-size: 14px;
+  background: transparent; color: #ff5c5c; border: 1px solid rgba(255, 92, 92, .4); }
 .text-in:focus { outline: none; border-color: var(--accent); }
 
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
