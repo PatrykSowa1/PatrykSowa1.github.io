@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.6";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.7";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -344,6 +344,7 @@ function updateAll() {
 
 const TL_LEVELS = [1, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const tl = { open: false, dirty: false, points: [] };
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 const hhmm = (t) => `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 const tlLabel = (p) => (p.night ? "Tryb nocny" : `${p.v}%`);
@@ -442,8 +443,10 @@ function renderTlList() {
         renderTlList();
       }
     };
-    inp.addEventListener("input", applyTime);
-    inp.addEventListener("change", () => { applyTime(); if (document.activeElement !== inp) resort(); });
+    // Godzina liczy się dopiero po zatwierdzeniu wyboru:
+    //  iPhone - kółko zgłasza każdą zmianę, więc czekamy aż zamkniesz kółko ("Gotowe" / dotknięcie obok);
+    //  Android i komputer - okienko wyboru zgłasza zmianę dopiero po "OK".
+    if (!IS_IOS) inp.addEventListener("change", resort);
     inp.addEventListener("blur", resort);
     li.querySelector("select").addEventListener("change", (e) => {
       if (e.target.value === "night") { p.night = true; delete p.v; } else { p.night = false; p.v = Number(e.target.value); }
@@ -638,14 +641,34 @@ function loadPhoto(file) {
   img.src = url;
 }
 
+// Zdjęcie jest wspólne: trafia na wszystkie ekrany naraz
 function sendPhoto() {
   if (!photoBytes) return;
-  if (!state.client || !state.connected || !state.device) { toast("Brak połączenia z serwerem"); return; }
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
   $("btn-photo-send").disabled = true;
-  state.client.publish(`pm/dev/${state.device}/image`, photoBytes, { qos: 1 }, (err) => {
-    $("btn-photo-send").disabled = false;
-    toast(err ? "Nie udało się wysłać" : "Zdjęcie wysłane ✓");
-  });
+  const ids = allDeviceIds();
+  let left = ids.length, failed = 0;
+  for (const id of ids) {
+    state.client.publish(`pm/dev/${id}/image`, photoBytes, { qos: 1 }, (err) => {
+      if (err) failed++;
+      if (--left === 0) {
+        $("btn-photo-send").disabled = false;
+        toast(failed ? "Nie udało się wysłać na wszystkie ekrany" : "Zdjęcie wysłane na ekrany ✓");
+      }
+    });
+  }
+}
+
+function cmdAll(obj, okText) {
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  const ids = allDeviceIds();
+  let left = ids.length, failed = 0;
+  for (const id of ids) {
+    state.client.publish(`pm/dev/${id}/cmd`, JSON.stringify(obj), { qos: 1 }, (err) => {
+      if (err) failed++;
+      if (--left === 0) toast(failed ? "Nie udało się wysłać do wszystkich ekranów" : okText);
+    });
+  }
 }
 
 function show(view) {
@@ -719,8 +742,8 @@ function init() {
   });
   $("btn-photo-send").addEventListener("click", sendPhoto);
   $("btn-photo-delete").addEventListener("click", () => {
-    if (!confirm("Usunąć zdjęcie z ekranu?")) return;
-    sendCmd({ cmd: "photo_delete" }, "Zdjęcie usunięte ✓");
+    if (!confirm("Usunąć zdjęcie ze wszystkich ekranów?")) return;
+    cmdAll({ cmd: "photo_delete" }, "Zdjęcie usunięte z ekranów ✓");
   });
   // harmonogram jasności
   $("btn-schedule").addEventListener("click", openSchedule);
