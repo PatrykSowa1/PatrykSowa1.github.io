@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.14";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.15";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -16,8 +16,9 @@ const PULPITS = {
   wynik:   { name: "Wynik meczu",       desc: "Herby i wynik ostatniego meczu" },
   zdjecie: { name: "Zdjęcie",           desc: "Ostatnie wysłane zdjęcie" },
   qr:      { name: "Kod QR",            desc: "Zeskanuj telefonem, żeby otworzyć tę aplikację" },
+  pogoda:  { name: "Pogoda",            desc: "Teraz, dziś i jutro – oba przyciski zmieniają stronę" },
 };
-const DEFAULT_ORDER = ["zegar", "wynik", "zdjecie", "qr"];
+const DEFAULT_ORDER = ["zegar", "wynik", "zdjecie", "qr", "pogoda"];
 
 // Znane ekrany - nazwy przyjazne dla ludzi
 const KNOWN = { "6474": "Ekran niebieski", "6300": "Ekran różowy" };
@@ -176,6 +177,7 @@ function connect(acc) {
       renderHeader();
       // tylko przy zmianie koloru - przerysowanie zamknęłoby otwartą paletę barw
       if (id === state.device && state.openId === "zegar" && data.clock_color !== prevClock) renderSwatches("clock-colors", data.clock_color, sendClockColor);
+      if (id === state.device && state.openId === "pogoda") fillPogoda();
     } else if (what === "pulpits" && id === state.device) {
       applyConfig(data);
     }
@@ -282,7 +284,7 @@ function setupSortable() {
 }
 
 // Nazwa pulpitu ze stanu ekranu ("ZEGAR", "KOD QR"...) -> nazwa w aplikacji małymi literami
-const SCREEN_NAMES = { "ZEGAR": "zegar", "WYNIK": "wynik meczu", "ZDJĘCIE": "zdjęcie", "KOD QR": "kod QR" };
+const SCREEN_NAMES = { "ZEGAR": "zegar", "WYNIK": "wynik meczu", "ZDJĘCIE": "zdjęcie", "KOD QR": "kod QR", "POGODA": "pogodę" };
 
 function renderHeader() {
   const d = state.device ? state.devices[state.device] : null;
@@ -608,6 +610,7 @@ function openPulpit(id) {
   $("pulpit-on").checked = it.on;
   for (const el of document.querySelectorAll(".opts")) el.classList.toggle("hidden", el.dataset.for !== id);
   if (id === "zegar") fillZegar();
+  if (id === "pogoda") fillPogoda();
   history.pushState({ pulpit: id }, "");  // żeby systemowe "wstecz" wracało do listy, a nie zamykało aplikację
   show("view-pulpit");
 }
@@ -615,6 +618,69 @@ function openPulpit(id) {
 function closePulpit() {
   state.openId = null;
   show("view-main");
+}
+
+// ---------- pogoda ----------
+
+function wxDesc(code) {
+  if (code === 0) return "bezchmurnie";
+  if (code <= 2) return "małe zachmurzenie";
+  if (code === 3) return "pochmurno";
+  if (code === 45 || code === 48) return "mgła";
+  if (code >= 51 && code <= 55) return "mżawka";
+  if ([56, 57, 66, 67].includes(code)) return "marznący opad";
+  if ([65, 82].includes(code)) return "ulewa";
+  if ((code >= 61 && code <= 63) || (code >= 80 && code <= 81)) return "deszcz";
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "śnieg";
+  if (code >= 95) return "burza";
+  return "";
+}
+
+function fillPogoda() {
+  const d = state.devices[state.device];
+  const w = d && d.weather;
+  if (!w) {
+    $("wx-now").textContent = d ? "Ten ekran ma starszy program – zaktualizuj go w ustawieniach" : "Brak danych z ekranu";
+    $("wx-loc").textContent = "";
+    return;
+  }
+  $("wx-now").textContent = w.ok ? `Teraz ${Math.round(w.t)}° – ${wxDesc(w.code)}` : "Pobieram pogodę…";
+  $("wx-loc").textContent = w.city
+    ? `Lokalizacja: ${w.city} (${w.auto ? "ustalona automatycznie" : "ustawiona ręcznie"})`
+    : "Ekran szuka swojej lokalizacji…";
+}
+
+async function searchCity() {
+  const q = $("wx-city").value.trim();
+  const box = $("wx-results");
+  box.innerHTML = "";
+  if (q.length < 2) { toast("Wpisz nazwę miasta"); return; }
+  try {
+    const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=pl&format=json`);
+    const j = await r.json();
+    const res = j.results || [];
+    if (!res.length) { toast("Nie znaleziono takiego miejsca"); return; }
+    for (const c of res) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "file-btn";
+      b.textContent = [c.name, c.admin1, c.country].filter(Boolean).join(", ");
+      b.addEventListener("click", () => {
+        sendCmd({ cmd: "weather_loc", lat: c.latitude, lon: c.longitude, name: c.name }, `Lokalizacja: ${c.name} ✓`);
+        box.innerHTML = "";
+        $("wx-city").value = "";
+      });
+      box.appendChild(b);
+    }
+  } catch (e) {
+    toast("Brak połączenia z wyszukiwarką miast");
+  }
+}
+
+function setupPogoda() {
+  $("btn-wx-search").addEventListener("click", searchCity);
+  $("wx-city").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); searchCity(); } });
+  $("btn-wx-auto").addEventListener("click", () => sendCmd({ cmd: "weather_loc", auto: true }, "Ekran sam ustali lokalizację ✓"));
 }
 
 // ---------- zdjęcie: przycięcie do 64x64 i zamiana na format ekranu (RGB565) ----------
@@ -858,6 +924,7 @@ function init() {
   });
   $("btn-photo-send").addEventListener("click", sendPhoto);
   setupPhotoAdjust();
+  setupPogoda();
   $("btn-photo-delete").addEventListener("click", () => {
     if (!confirm("Usunąć zdjęcie ze wszystkich ekranów?")) return;
     cmdAll({ cmd: "photo_delete" }, "Zdjęcie usunięte z ekranów ✓");
