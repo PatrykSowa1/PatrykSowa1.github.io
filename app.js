@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.18";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.19";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -337,6 +337,64 @@ function renderDevices() {
     li.addEventListener("click", () => { selectDevice(id); toast(`Sterujesz: ${deviceName(id)}`); });
     ul.appendChild(li);
   }
+  renderWifi();
+}
+
+// ---------- sieci Wi-Fi ekranu (do 5; hasła idą tylko do ekranu) ----------
+
+function renderWifi() {
+  const ul = $("wifi-list");
+  const d = state.device ? state.devices[state.device] : null;
+  $("wifi-for").textContent = state.device ? `Zapamiętane sieci: ${deviceName(state.device)}` : "Wybierz ekran powyżej";
+  ul.innerHTML = "";
+  if (!d) return;
+  if (!Array.isArray(d.wifi_list)) {
+    const li = document.createElement("li");
+    li.textContent = "Ten ekran ma starszy program – zaktualizuj go";
+    ul.appendChild(li);
+    return;
+  }
+  for (const ssid of d.wifi_list) {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.className = "w-name";
+    name.textContent = ssid;
+    li.appendChild(name);
+    if (ssid === d.wifi_ssid) {
+      const on = document.createElement("span");
+      on.className = "w-on";
+      on.textContent = "połączony";
+      li.appendChild(on);
+    } else {
+      const del = document.createElement("button");
+      del.type = "button";
+      del.textContent = "Usuń";
+      del.addEventListener("click", () => {
+        if (!confirm(`Usunąć sieć „${ssid}” z ekranu ${deviceName(state.device)}?`)) return;
+        sendCmd({ cmd: "wifi_remove", ssid }, "Sieć usunięta ✓");
+      });
+      li.appendChild(del);
+    }
+    ul.appendChild(li);
+  }
+  if (d.wifi_list.length >= 5) {
+    const li = document.createElement("li");
+    li.className = "row-desc";
+    li.textContent = "Lista pełna – nowa sieć zastąpi najdawniej używaną.";
+    ul.appendChild(li);
+  }
+}
+
+function addWifi(all) {
+  const ssid = $("wifi-ssid").value.trim();
+  const pass = $("wifi-pass").value;
+  if (!ssid) { toast("Wpisz nazwę sieci"); return; }
+  if (pass && pass.length < 8) { toast("Hasło Wi-Fi ma zwykle co najmniej 8 znaków"); return; }
+  const cmd = { cmd: "wifi_add", ssid, pass };
+  if (all) cmdAll(cmd, `Sieć „${ssid}” dodana do wszystkich ekranów ✓`);
+  else sendCmd(cmd, `Sieć „${ssid}” dodana ✓`);
+  $("wifi-ssid").value = "";
+  $("wifi-pass").value = "";
 }
 
 // ---------- ręczna aktualizacja programu na wszystkich ekranach ----------
@@ -982,6 +1040,8 @@ function init() {
   setupPhotoAdjust();
   setupPogoda();
   setupOdliczanie();
+  $("btn-wifi-add").addEventListener("click", () => addWifi(false));
+  $("btn-wifi-add-all").addEventListener("click", () => addWifi(true));
   $("btn-photo-delete").addEventListener("click", () => {
     if (!confirm("Usunąć zdjęcie ze wszystkich ekranów?")) return;
     cmdAll({ cmd: "photo_delete" }, "Zdjęcie usunięte z ekranów ✓");
