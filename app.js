@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.17";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.18";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -635,13 +635,14 @@ function pad2(n) { return String(n).padStart(2, "0"); }
 function fillOdliczanie() {
   const c = state.countdown || {};
   $("cd-hms").checked = c.hms !== false;
+  if (document.activeElement !== $("cd-title")) $("cd-title").value = c.title || "";
   if (c.t) {
     const d = new Date(c.t * 1000);
     $("cd-date").value = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
     const left = c.t * 1000 - Date.now();
     $("cd-info").textContent = left > 0
-      ? `Ustawione: ${d.toLocaleString("pl-PL", { dateStyle: "long", timeStyle: "short" })} (zostało ${Math.floor(left / 86400000)} dni)`
-      : `Ustawione: ${d.toLocaleString("pl-PL", { dateStyle: "long", timeStyle: "short" })} – już minęło`;
+      ? `${c.title ? c.title + " – " : ""}${d.toLocaleString("pl-PL", { dateStyle: "long", timeStyle: "short" })} (zostało ${Math.floor(left / 86400000)} dni)`
+      : `${c.title ? c.title + " – " : ""}${d.toLocaleString("pl-PL", { dateStyle: "long", timeStyle: "short" })} – już minęło`;
   } else {
     $("cd-date").value = "";
     $("cd-info").textContent = "Nie ustawiono daty.";
@@ -663,11 +664,11 @@ function setupOdliczanie() {
     if (!v) { toast("Wybierz datę i godzinę"); return; }
     const t = Math.floor(new Date(v).getTime() / 1000);  // czas lokalny telefonu -> sekundy UTC
     if (!t) { toast("Nieprawidłowa data"); return; }
-    sendCountdown({ t, hms: $("cd-hms").checked }, "Odliczanie zapisane ✓");
+    sendCountdown({ t, hms: $("cd-hms").checked, title: $("cd-title").value.trim() }, "Odliczanie zapisane ✓");
   });
   $("cd-hms").addEventListener("change", () => {
     const c = state.countdown || {};
-    if (c.t) sendCountdown({ t: c.t, hms: $("cd-hms").checked }, $("cd-hms").checked ? "Minuty i sekundy włączone ✓" : "Tylko dni i godziny ✓");
+    if (c.t) sendCountdown({ t: c.t, hms: $("cd-hms").checked, title: c.title || "" }, $("cd-hms").checked ? "Minuty i sekundy włączone ✓" : "Tylko dni i godziny ✓");
   });
   $("btn-cd-clear").addEventListener("click", () => {
     if (!confirm("Usunąć odliczanie ze wszystkich ekranów?")) return;
