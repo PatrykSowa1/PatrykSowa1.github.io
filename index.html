@@ -92,8 +92,32 @@
             <span>Wybierz zdjęcie z telefonu</span>
           </label>
           <div id="photo-preview-wrap" class="preview-wrap hidden">
-            <canvas id="photo-preview" width="64" height="64"></canvas>
-            <p class="row-desc">Tak będzie wyglądać na ekranie (64×64 punkty, środek zdjęcia).</p>
+            <canvas id="photo-preview" width="320" height="320"></canvas>
+            <p class="row-desc">Tak będzie wyglądać na ekranie (64×64 diody, środek zdjęcia).</p>
+            <button id="btn-photo-adjust" class="file-btn" type="button">Dostosuj obraz ▾</button>
+            <div id="photo-adjust" class="adjust hidden">
+              <label class="slider-row">
+                <span class="slider-head"><span>Jasność</span><span id="pa-gain-val"></span></span>
+                <input type="range" id="pa-gain" min="10" max="100" step="5">
+              </label>
+              <label class="slider-row">
+                <span class="slider-head"><span>Półcienie (więcej = ciemniej)</span><span id="pa-curve-val"></span></span>
+                <input type="range" id="pa-curve" min="50" max="300" step="10">
+              </label>
+              <label class="slider-row">
+                <span class="slider-head"><span>Nasycenie kolorów</span><span id="pa-sat-val"></span></span>
+                <input type="range" id="pa-sat" min="0" max="300" step="10">
+              </label>
+              <label class="slider-row">
+                <span class="slider-head"><span>Głębia czerni</span><span id="pa-black-val"></span></span>
+                <input type="range" id="pa-black" min="0" max="100" step="5">
+              </label>
+              <label class="slider-row">
+                <span class="slider-head"><span>Barwa (zimna ↔ ciepła)</span><span id="pa-warm-val"></span></span>
+                <input type="range" id="pa-warm" min="-50" max="50" step="5">
+              </label>
+              <button id="btn-photo-reset" class="file-btn" type="button">Przywróć domyślne</button>
+            </div>
           </div>
           <button id="btn-photo-send" class="primary" disabled>Wyślij na ekrany</button>
           <p class="row-desc">Zdjęcie jest wspólne – trafia od razu na wszystkie ekrany.</p>
