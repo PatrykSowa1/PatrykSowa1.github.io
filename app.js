@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.13";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.14";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -622,38 +622,49 @@ function closePulpit() {
 let photoBytes = null;
 let photoBase = null;  // ImageData 64x64 przed obróbką
 
-// Automatyczna obróbka pod diody LED (bez suwaków). Diody świecą dużo mocniej niż ekran telefonu,
-// więc zdjęcie trzeba wyraźnie przyciemnić, inaczej jasne kolory zlewają się w plamy:
-//  1. najciemniejsze 2% -> czarne (szara czerń z telefonu wygląda na diodach jak mgła)
-//  2. mocne przyciemnienie półcieni (krzywa 1.8); biel zostaje bielą
-//  3. nasycenie 200% bez "przepalania": kolor, który wyszedłby poza skalę, jest proporcjonalnie
-//     przyciemniany zamiast obcinany (żółcie i pomarańcze nie zlewają się w jedną plamę)
-//  4. całość 85% (zapas, żeby nic nie świeciło "na maksa")
-const PHOTO_SAT = 2.0;
-const PHOTO_CURVE = 1.8;
-const PHOTO_GAIN = 0.85;
+// Obróbka pod diody LED - ustawiana suwakami pod "Dostosuj obraz" (zapamiętane w telefonie).
+// Diody świecą dużo mocniej niż ekran telefonu, dlatego domyślnie zdjęcie jest wyraźnie przyciemnione:
+//  gain  - jasność całości (%)
+//  curve - półcienie: krzywa x100 (100 = bez zmian, więcej = ciemniejsze półcienie, biel zostaje bielą)
+//  sat   - nasycenie (%); kolor poza skalą jest proporcjonalnie przyciemniany, nie obcinany
+//  black - głębia czerni: ile najciemniejszych odcieni zamienić na czarne (szara czerń = "mgła")
+//  warm  - barwa: + cieplej (mniej niebieskiego), - zimniej (mniej czerwonego)
+const PHOTO_DEFAULTS = { gain: 85, curve: 180, sat: 200, black: 60, warm: 0 };
+const PA_KEYS = ["gain", "curve", "sat", "black", "warm"];
+let photoAdj = { ...PHOTO_DEFAULTS };
+
+function paLabel(k, v) {
+  if (k === "curve") return (v / 100).toFixed(1);
+  if (k === "black") return String(v);
+  if (k === "warm") return v === 0 ? "neutralna" : v > 0 ? `cieplej +${v}` : `zimniej ${v}`;
+  return `${v}%`;
+}
 
 function processPhoto() {
   if (!photoBase) return;
+  const { gain, curve, sat, black, warm } = photoAdj;
   const src = photoBase.data;
   const n = src.length / 4;
   const lum = new Float32Array(n);
   for (let i = 0; i < n; i++) lum[i] = 0.299 * src[i * 4] + 0.587 * src[i * 4 + 1] + 0.114 * src[i * 4 + 2];
   const sorted = Float32Array.from(lum).sort();
-  const lo = Math.min(sorted[Math.floor(n * 0.02)], 60);  // najwyżej do 60 - bez przesady
+  // najciemniejsze 2% -> czarne, ale najwyżej do poziomu "głębi czerni" (0..100 -> 0..100 z 255)
+  const lo = Math.min(sorted[Math.floor(n * 0.02)], black);
   const px = new ImageData(new Uint8ClampedArray(src), 64, 64);
   const d = px.data;
   const bytes = new Uint8Array(n * 2);
   const clamp = (x) => Math.max(0, Math.min(255, Math.round(x)));
-  const level = (c) => 255 * Math.pow(Math.max(0, Math.min(1, (c - lo) / (255 - lo))), PHOTO_CURVE);
+  const cv = curve / 100, sv = sat / 100, gv = gain / 100;
+  const wr = 1 - Math.max(0, -warm) / 100, wb = 1 - Math.max(0, warm) / 100;  // barwa
+  const level = (c) => 255 * Math.pow(Math.max(0, Math.min(1, (c - lo) / (255 - lo))), cv);
   for (let i = 0, j = 0; i < d.length; i += 4, j += 2) {
-    let r = level(d[i]), g = level(d[i + 1]), b = level(d[i + 2]);
+    let r = level(d[i]) * wr, g = level(d[i + 1]), b = level(d[i + 2]) * wb;
     const l = 0.299 * r + 0.587 * g + 0.114 * b;
-    r = Math.max(0, l + (r - l) * PHOTO_SAT);
-    g = Math.max(0, l + (g - l) * PHOTO_SAT);
-    b = Math.max(0, l + (b - l) * PHOTO_SAT);
+    r = Math.max(0, l + (r - l) * sv);
+    g = Math.max(0, l + (g - l) * sv);
+    b = Math.max(0, l + (b - l) * sv);
     const m = Math.max(r, g, b);
-    const k = (m > 255 ? 255 / m : 1) * PHOTO_GAIN;  // przyciemnij zamiast obcinać
+    const k = (m > 255 ? 255 / m : 1) * gv;  // przyciemnij zamiast obcinać
     r = clamp(r * k);
     g = clamp(g * k);
     b = clamp(b * k);
@@ -662,8 +673,53 @@ function processPhoto() {
     bytes[j] = v & 0xff;
     bytes[j + 1] = v >> 8;
   }
-  $("photo-preview").getContext("2d").putImageData(px, 0, 0);
+  drawLedPreview(d);
   photoBytes = bytes;
+}
+
+// Podgląd jak na matrycy: każda dioda to kwadracik 4x4 px z 1 px czarnej przerwy (płytka 320x320 px)
+function drawLedPreview(rgba) {
+  const cv = $("photo-preview");
+  const ctx = cv.getContext("2d");
+  const cell = cv.width / 64, dot = cell - 1;
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) {
+      const i = (y * 64 + x) * 4;
+      ctx.fillStyle = `rgb(${rgba[i]},${rgba[i + 1]},${rgba[i + 2]})`;
+      ctx.fillRect(x * cell, y * cell, dot, dot);
+    }
+  }
+}
+
+function setupPhotoAdjust() {
+  try { Object.assign(photoAdj, JSON.parse(localStorage.getItem("pm_photo_adj") || "{}")); } catch (e) { /* brak */ }
+  const sync = () => {
+    for (const k of PA_KEYS) {
+      $(`pa-${k}`).value = photoAdj[k];
+      $(`pa-${k}-val`).textContent = paLabel(k, photoAdj[k]);
+    }
+  };
+  for (const k of PA_KEYS) {
+    $(`pa-${k}`).addEventListener("input", (e) => {
+      photoAdj[k] = Number(e.target.value);
+      $(`pa-${k}-val`).textContent = paLabel(k, photoAdj[k]);
+      try { localStorage.setItem("pm_photo_adj", JSON.stringify(photoAdj)); } catch (err) { /* brak */ }
+      processPhoto();
+    });
+  }
+  $("btn-photo-adjust").addEventListener("click", () => {
+    const open = $("photo-adjust").classList.toggle("hidden") === false;
+    $("btn-photo-adjust").textContent = open ? "Dostosuj obraz ▴" : "Dostosuj obraz ▾";
+  });
+  $("btn-photo-reset").addEventListener("click", () => {
+    photoAdj = { ...PHOTO_DEFAULTS };
+    try { localStorage.removeItem("pm_photo_adj"); } catch (e) { /* brak */ }
+    sync();
+    processPhoto();
+  });
+  sync();
 }
 
 function loadPhoto(file) {
@@ -687,7 +743,9 @@ function loadPhoto(file) {
       src = next;
       size = next.width;
     }
-    const ctx = $("photo-preview").getContext("2d");
+    const work = document.createElement("canvas");
+    work.width = work.height = 64;
+    const ctx = work.getContext("2d");
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(src, 0, 0, 64, 64);
     photoBase = ctx.getImageData(0, 0, 64, 64);  // oryginał 64x64 - suwaki liczą zawsze od niego
@@ -799,6 +857,7 @@ function init() {
     e.target.value = "";
   });
   $("btn-photo-send").addEventListener("click", sendPhoto);
+  setupPhotoAdjust();
   $("btn-photo-delete").addEventListener("click", () => {
     if (!confirm("Usunąć zdjęcie ze wszystkich ekranów?")) return;
     cmdAll({ cmd: "photo_delete" }, "Zdjęcie usunięte z ekranów ✓");
