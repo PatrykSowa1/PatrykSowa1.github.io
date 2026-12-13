@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.16";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.17";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -16,9 +16,10 @@ const PULPITS = {
   wynik:   { name: "Wynik meczu",       desc: "Herby i wynik ostatniego meczu" },
   zdjecie: { name: "Zdjęcie",           desc: "Ostatnie wysłane zdjęcie" },
   qr:      { name: "Kod QR",            desc: "Zeskanuj telefonem, żeby otworzyć tę aplikację" },
+  odliczanie: { name: "Odliczanie",     desc: "Ile dni, godzin, minut i sekund do wybranej daty" },
   pogoda:  { name: "Pogoda",            desc: "Teraz, dziś i jutro – przyciski w bok zmieniają stronę" },
 };
-const DEFAULT_ORDER = ["zegar", "wynik", "zdjecie", "qr", "pogoda"];
+const DEFAULT_ORDER = ["zegar", "wynik", "zdjecie", "qr", "pogoda", "odliczanie"];
 
 // Znane ekrany - nazwy przyjazne dla ludzi
 const KNOWN = { "6474": "Ekran niebieski", "6300": "Ekran różowy" };
@@ -147,6 +148,7 @@ function connect(acc) {
     state.connected = true;
     client.subscribe("pm/dev/+/status", { qos: 1 });
     client.subscribe("pm/shared/text", { qos: 1 });
+    client.subscribe("pm/shared/countdown", { qos: 1 });
     client.subscribe("pm/dev/+/timeline", { qos: 1 });
     if (state.device) client.subscribe(`pm/dev/${state.device}/pulpits`, { qos: 1 });
     renderConn();
@@ -160,6 +162,11 @@ function connect(acc) {
     let data;
     try { data = JSON.parse(new TextDecoder().decode(payload)); } catch (e) { return; }
 
+    if (topic === "pm/shared/countdown") {
+      state.countdown = data;
+      if (state.openId === "odliczanie") fillOdliczanie();
+      return;
+    }
     if (topic === "pm/shared/text") {
       state.sharedText = data;
       if (state.openId === "zegar") fillZegar(false);
@@ -284,7 +291,7 @@ function setupSortable() {
 }
 
 // Nazwa pulpitu ze stanu ekranu ("ZEGAR", "KOD QR"...) -> nazwa w aplikacji małymi literami
-const SCREEN_NAMES = { "ZEGAR": "zegar", "WYNIK": "wynik meczu", "ZDJĘCIE": "zdjęcie", "KOD QR": "kod QR", "POGODA": "pogodę" };
+const SCREEN_NAMES = { "ZEGAR": "zegar", "WYNIK": "wynik meczu", "ZDJĘCIE": "zdjęcie", "KOD QR": "kod QR", "POGODA": "pogodę", "ODLICZANIE": "odliczanie" };
 
 function renderHeader() {
   const d = state.device ? state.devices[state.device] : null;
@@ -611,6 +618,7 @@ function openPulpit(id) {
   for (const el of document.querySelectorAll(".opts")) el.classList.toggle("hidden", el.dataset.for !== id);
   if (id === "zegar") fillZegar();
   if (id === "pogoda") fillPogoda();
+  if (id === "odliczanie") fillOdliczanie();
   history.pushState({ pulpit: id }, "");  // żeby systemowe "wstecz" wracało do listy, a nie zamykało aplikację
   show("view-pulpit");
 }
@@ -618,6 +626,53 @@ function openPulpit(id) {
 function closePulpit() {
   state.openId = null;
   show("view-main");
+}
+
+// ---------- odliczanie (wspólne: pm/shared/countdown, retained) ----------
+
+function pad2(n) { return String(n).padStart(2, "0"); }
+
+function fillOdliczanie() {
+  const c = state.countdown || {};
+  $("cd-hms").checked = c.hms !== false;
+  if (c.t) {
+    const d = new Date(c.t * 1000);
+    $("cd-date").value = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    const left = c.t * 1000 - Date.now();
+    $("cd-info").textContent = left > 0
+      ? `Ustawione: ${d.toLocaleString("pl-PL", { dateStyle: "long", timeStyle: "short" })} (zostało ${Math.floor(left / 86400000)} dni)`
+      : `Ustawione: ${d.toLocaleString("pl-PL", { dateStyle: "long", timeStyle: "short" })} – już minęło`;
+  } else {
+    $("cd-date").value = "";
+    $("cd-info").textContent = "Nie ustawiono daty.";
+  }
+}
+
+function sendCountdown(obj, okText) {
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  state.client.publish("pm/shared/countdown", JSON.stringify(obj), { qos: 1, retain: true }, (err) => {
+    toast(err ? "Nie udało się wysłać" : okText);
+  });
+  state.countdown = obj;
+  fillOdliczanie();
+}
+
+function setupOdliczanie() {
+  $("btn-cd-save").addEventListener("click", () => {
+    const v = $("cd-date").value;
+    if (!v) { toast("Wybierz datę i godzinę"); return; }
+    const t = Math.floor(new Date(v).getTime() / 1000);  // czas lokalny telefonu -> sekundy UTC
+    if (!t) { toast("Nieprawidłowa data"); return; }
+    sendCountdown({ t, hms: $("cd-hms").checked }, "Odliczanie zapisane ✓");
+  });
+  $("cd-hms").addEventListener("change", () => {
+    const c = state.countdown || {};
+    if (c.t) sendCountdown({ t: c.t, hms: $("cd-hms").checked }, $("cd-hms").checked ? "Minuty i sekundy włączone ✓" : "Tylko dni i godziny ✓");
+  });
+  $("btn-cd-clear").addEventListener("click", () => {
+    if (!confirm("Usunąć odliczanie ze wszystkich ekranów?")) return;
+    sendCountdown({ t: 0, hms: $("cd-hms").checked }, "Odliczanie usunięte");
+  });
 }
 
 // ---------- pogoda ----------
@@ -925,6 +980,7 @@ function init() {
   $("btn-photo-send").addEventListener("click", sendPhoto);
   setupPhotoAdjust();
   setupPogoda();
+  setupOdliczanie();
   $("btn-photo-delete").addEventListener("click", () => {
     if (!confirm("Usunąć zdjęcie ze wszystkich ekranów?")) return;
     cmdAll({ cmd: "photo_delete" }, "Zdjęcie usunięte z ekranów ✓");
