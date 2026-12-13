@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.10";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.11";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -169,11 +169,13 @@ function connect(acc) {
         if (tl.open && !tl.dirty) loadSchedule();
       }
     } else if (what === "status") {
+      const prevClock = state.devices[id] && state.devices[id].clock_color;
       state.devices[id] = data;
       if (!state.device && data.online) selectDevice(id);  // pierwszy ekran, jaki się zgłosi
       renderDevices();
       renderHeader();
-      if (id === state.device && state.openId === "zegar") renderSwatches("clock-colors", data.clock_color, sendClockColor);
+      // tylko przy zmianie koloru - przerysowanie zamknęłoby otwartą paletę barw
+      if (id === state.device && state.openId === "zegar" && data.clock_color !== prevClock) renderSwatches("clock-colors", data.clock_color, sendClockColor);
     } else if (what === "pulpits" && id === state.device) {
       applyConfig(data);
     }
@@ -522,7 +524,12 @@ function allDeviceIds() {
 
 // ---------- opcje jednego pulpitu ----------
 
-const COLORS = ["#ffffff", "#ff3030", "#ff8c00", "#ffd400", "#30e060", "#00d8ff", "#3070ff", "#ff50c0", "#a050ff"];
+// Gotowe kolory (3 rzędy po 6) + kółko "+" z dowolnym kolorem z palety telefonu
+const COLORS = [
+  "#ffffff", "#ffd8a0", "#ff3030", "#ff0080", "#ff50c0", "#ff8c00",
+  "#ffb000", "#ffd400", "#c0ff00", "#30e060", "#00ffa0", "#00d8ff",
+  "#0090ff", "#3070ff", "#0000ff", "#7040ff", "#a050ff", "#d000ff",
+];
 
 function sendCmd(obj, okText) {
   if (!state.client || !state.connected || !state.device) { toast("Brak połączenia z serwerem"); return; }
@@ -547,6 +554,25 @@ function renderSwatches(boxId, current, onPick) {
     });
     box.appendChild(b);
   }
+  // dowolny kolor: systemowa paleta barw; kolor spoza listy = to kółko jest zaznaczone i ma ten kolor
+  const custom = document.createElement("label");
+  const isCustom = /^#[0-9a-f]{6}$/.test(cur) && !COLORS.includes(cur);
+  custom.className = "swatch custom" + (isCustom ? " sel" : "");
+  if (isCustom) custom.style.background = cur;
+  custom.setAttribute("aria-label", "Dowolny kolor");
+  const inp = document.createElement("input");
+  inp.type = "color";
+  inp.value = isCustom ? cur : "#ff0000";
+  // "change" = po zatwierdzeniu wyboru w palecie (nie przy każdym ruchu palcem)
+  inp.addEventListener("change", () => {
+    const c = inp.value.toLowerCase();
+    for (const s of box.children) s.classList.remove("sel");
+    custom.classList.add("sel");
+    custom.style.background = c;
+    onPick(c);
+  });
+  custom.appendChild(inp);
+  box.appendChild(custom);
 }
 
 let msgColor = "#ffffff";
@@ -594,6 +620,45 @@ function closePulpit() {
 // ---------- zdjęcie: przycięcie do 64x64 i zamiana na format ekranu (RGB565) ----------
 
 let photoBytes = null;
+let photoBase = null;  // ImageData 64x64 przed jasnością i nasyceniem
+
+// Jasność i nasycenie z suwaków -> podgląd i bajty dla ekranu (RGB565, młodszy bajt pierwszy)
+function processPhoto() {
+  if (!photoBase) return;
+  const bright = Number($("photo-bright").value) / 100;
+  const sat = Number($("photo-sat").value) / 100;
+  $("photo-bright-val").textContent = `${$("photo-bright").value}%`;
+  $("photo-sat-val").textContent = `${$("photo-sat").value}%`;
+  const px = new ImageData(new Uint8ClampedArray(photoBase.data), 64, 64);
+  const d = px.data;
+  const bytes = new Uint8Array(64 * 64 * 2);
+  const clamp = (x) => Math.max(0, Math.min(255, Math.round(x)));
+  for (let i = 0, j = 0; i < d.length; i += 4, j += 2) {
+    const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const r = clamp((l + (d[i] - l) * sat) * bright);
+    const g = clamp((l + (d[i + 1] - l) * sat) * bright);
+    const b = clamp((l + (d[i + 2] - l) * sat) * bright);
+    d[i] = r; d[i + 1] = g; d[i + 2] = b;
+    const v = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+    bytes[j] = v & 0xff;
+    bytes[j + 1] = v >> 8;
+  }
+  $("photo-preview").getContext("2d").putImageData(px, 0, 0);
+  photoBytes = bytes;
+}
+
+function setupPhotoSliders() {
+  for (const id of ["photo-bright", "photo-sat"]) {
+    const el = $(id);
+    try { const v = localStorage.getItem("pm_" + id); if (v) el.value = v; } catch (e) { /* bez pamięci */ }
+    el.addEventListener("input", () => {
+      processPhoto();
+      try { localStorage.setItem("pm_" + id, el.value); } catch (e) { /* bez pamięci */ }
+    });
+  }
+  $("photo-bright-val").textContent = `${$("photo-bright").value}%`;
+  $("photo-sat-val").textContent = `${$("photo-sat").value}%`;
+}
 
 function loadPhoto(file) {
   const url = URL.createObjectURL(file);
@@ -616,26 +681,11 @@ function loadPhoto(file) {
       src = next;
       size = next.width;
     }
-    const out = $("photo-preview");
-    const ctx = out.getContext("2d");
+    const ctx = $("photo-preview").getContext("2d");
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(src, 0, 0, 64, 64);
-    const px = ctx.getImageData(0, 0, 64, 64);
-    const d = px.data;
-    const bytes = new Uint8Array(64 * 64 * 2);
-    for (let i = 0, j = 0; i < d.length; i += 4, j += 2) {
-      // mocniejsze kolory - diody LED wyglądają wtedy lepiej (jak w narzędziu na komputerze)
-      const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      const r = Math.max(0, Math.min(255, Math.round(l + (d[i] - l) * 1.3)));
-      const g = Math.max(0, Math.min(255, Math.round(l + (d[i + 1] - l) * 1.3)));
-      const b = Math.max(0, Math.min(255, Math.round(l + (d[i + 2] - l) * 1.3)));
-      d[i] = r; d[i + 1] = g; d[i + 2] = b;
-      const v = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
-      bytes[j] = v & 0xff;
-      bytes[j + 1] = v >> 8;
-    }
-    ctx.putImageData(px, 0, 0);
-    photoBytes = bytes;
+    photoBase = ctx.getImageData(0, 0, 64, 64);  // oryginał 64x64 - suwaki liczą zawsze od niego
+    processPhoto();
     $("photo-preview-wrap").classList.remove("hidden");
     $("btn-photo-send").disabled = false;
   };
@@ -743,6 +793,7 @@ function init() {
     e.target.value = "";
   });
   $("btn-photo-send").addEventListener("click", sendPhoto);
+  setupPhotoSliders();
   $("btn-photo-delete").addEventListener("click", () => {
     if (!confirm("Usunąć zdjęcie ze wszystkich ekranów?")) return;
     cmdAll({ cmd: "photo_delete" }, "Zdjęcie usunięte z ekranów ✓");
