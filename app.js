@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.12";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.13";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -622,13 +622,16 @@ function closePulpit() {
 let photoBytes = null;
 let photoBase = null;  // ImageData 64x64 przed obróbką
 
-// Automatyczna obróbka pod diody LED (bez suwaków):
-//  1. rozciągnięcie zakresu: najciemniejsze 2% -> czarne, najjaśniejsze 1% -> pełna jasność
-//     (zdjęcia z telefonu mają "szarą" czerń - na diodach wygląda to blado i mgliście)
-//  2. przyciemnienie półcieni (krzywa 1.25) - więcej kontrastu, mniej "wyprania"
-//  3. nasycenie kolorów 200%, jasność 100%
+// Automatyczna obróbka pod diody LED (bez suwaków). Diody świecą dużo mocniej niż ekran telefonu,
+// więc zdjęcie trzeba wyraźnie przyciemnić, inaczej jasne kolory zlewają się w plamy:
+//  1. najciemniejsze 2% -> czarne (szara czerń z telefonu wygląda na diodach jak mgła)
+//  2. mocne przyciemnienie półcieni (krzywa 1.8); biel zostaje bielą
+//  3. nasycenie 200% bez "przepalania": kolor, który wyszedłby poza skalę, jest proporcjonalnie
+//     przyciemniany zamiast obcinany (żółcie i pomarańcze nie zlewają się w jedną plamę)
+//  4. całość 85% (zapas, żeby nic nie świeciło "na maksa")
 const PHOTO_SAT = 2.0;
-const PHOTO_CURVE = 1.25;
+const PHOTO_CURVE = 1.8;
+const PHOTO_GAIN = 0.85;
 
 function processPhoto() {
   if (!photoBase) return;
@@ -637,20 +640,23 @@ function processPhoto() {
   const lum = new Float32Array(n);
   for (let i = 0; i < n; i++) lum[i] = 0.299 * src[i * 4] + 0.587 * src[i * 4 + 1] + 0.114 * src[i * 4 + 2];
   const sorted = Float32Array.from(lum).sort();
-  const hi = Math.max(64, sorted[Math.floor(n * 0.99)]);
-  // najciemniejsze 2% -> czarne, ale najwyżej ~1,5x więcej kontrastu (bez przesady przy płaskich zdjęciach)
-  const lo = Math.max(0, Math.min(sorted[Math.floor(n * 0.02)], hi - 170));
+  const lo = Math.min(sorted[Math.floor(n * 0.02)], 60);  // najwyżej do 60 - bez przesady
   const px = new ImageData(new Uint8ClampedArray(src), 64, 64);
   const d = px.data;
   const bytes = new Uint8Array(n * 2);
   const clamp = (x) => Math.max(0, Math.min(255, Math.round(x)));
-  const level = (c) => 255 * Math.pow(Math.max(0, Math.min(1, (c - lo) / (hi - lo))), PHOTO_CURVE);
+  const level = (c) => 255 * Math.pow(Math.max(0, Math.min(1, (c - lo) / (255 - lo))), PHOTO_CURVE);
   for (let i = 0, j = 0; i < d.length; i += 4, j += 2) {
     let r = level(d[i]), g = level(d[i + 1]), b = level(d[i + 2]);
     const l = 0.299 * r + 0.587 * g + 0.114 * b;
-    r = clamp(l + (r - l) * PHOTO_SAT);
-    g = clamp(l + (g - l) * PHOTO_SAT);
-    b = clamp(l + (b - l) * PHOTO_SAT);
+    r = Math.max(0, l + (r - l) * PHOTO_SAT);
+    g = Math.max(0, l + (g - l) * PHOTO_SAT);
+    b = Math.max(0, l + (b - l) * PHOTO_SAT);
+    const m = Math.max(r, g, b);
+    const k = (m > 255 ? 255 / m : 1) * PHOTO_GAIN;  // przyciemnij zamiast obcinać
+    r = clamp(r * k);
+    g = clamp(g * k);
+    b = clamp(b * k);
     d[i] = r; d[i + 1] = g; d[i + 2] = b;
     const v = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
     bytes[j] = v & 0xff;
