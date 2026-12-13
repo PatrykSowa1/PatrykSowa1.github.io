@@ -146,6 +146,25 @@
         </div>
       </div>
 
+      <!-- Odliczanie -->
+      <div class="opts hidden" data-for="odliczanie">
+        <h2>Odliczanie do</h2>
+        <div class="card stack">
+          <input id="cd-date" class="text-in" type="datetime-local">
+          <label class="row-toggle">
+            <span>
+              <span class="row-name">Minuty i sekundy</span>
+              <span class="row-desc">Wyłączone = ekran pokazuje tylko dni i godziny</span>
+            </span>
+            <span class="switch"><input type="checkbox" id="cd-hms" checked><span class="slider"></span></span>
+          </label>
+          <button id="btn-cd-save" class="primary" type="button">Zapisz odliczanie</button>
+          <p id="cd-info" class="row-desc"></p>
+          <button id="btn-cd-clear" class="file-btn" type="button">Usuń odliczanie</button>
+          <p class="row-desc">Odliczanie jest wspólne – ta sama data na wszystkich ekranach.</p>
+        </div>
+      </div>
+
       <!-- Kod QR -->
       <div class="opts hidden" data-for="qr">
         <h2>Kod QR</h2>
