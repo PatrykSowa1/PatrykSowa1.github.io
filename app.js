@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.26";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.27";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -26,6 +26,7 @@ const KNOWN = { "6474": "Ekran niebieski", "6300": "Ekran różowy" };
 
 const $ = (id) => document.getElementById(id);
 const state = {
+  teamsBy: {},  // id ekranu -> {teams, al}
   client: null,
   connected: false,
   device: null,
@@ -150,7 +151,7 @@ function connect(acc) {
     client.subscribe("pm/shared/text", { qos: 1 });
     client.subscribe("pm/shared/countdown", { qos: 1 });
     client.subscribe("pm/shared/alerts", { qos: 1 });
-    client.subscribe("pm/shared/teams", { qos: 1 });
+    client.subscribe("pm/dev/+/teams", { qos: 1 });
     client.subscribe("pm/dev/+/timeline", { qos: 1 });
     if (state.device) client.subscribe(`pm/dev/${state.device}/pulpits`, { qos: 1 });
     renderConn();
@@ -171,9 +172,9 @@ function connect(acc) {
       if (state.openId === "wynik") renderFavAlertStyle();
       return;
     }
-    if (topic === "pm/shared/teams") {
-      state.teams = data && Array.isArray(data.teams) ? data : { teams: [], al: {} };
-      if (state.openId === "wynik") fillWynik();
+    if (what === "teams") {  // ulubione drużyny - osobne dla każdego ekranu
+      state.teamsBy[id] = data && Array.isArray(data.teams) ? data : { teams: [], al: {} };
+      if (state.openId === "wynik" && id === state.device) fillWynik();
       return;
     }
     if (topic === "pm/shared/countdown") {
@@ -216,6 +217,7 @@ function selectDevice(id) {
   renderList();
   renderHeader();
   renderDevices();
+  if (state.openId === "wynik") fillWynik();
 }
 
 // Konfiguracja przyszła z serwera (zapamiętana dla tego ekranu)
@@ -945,17 +947,17 @@ async function loadTeams() {
 }
 
 function favCfg() {
-  const t = state.teams || {};
+  const t = state.teamsBy[state.device] || {};
   return { teams: Array.isArray(t.teams) ? t.teams.slice() : [], al: Object.assign({ start: true, goal: true, end: true }, t.al || {}) };
 }
 
 function sendTeams(cfg, okText) {
-  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
-  // retained: ekrany dostaną drużyny także po włączeniu
-  state.client.publish("pm/shared/teams", JSON.stringify(cfg), { qos: 1, retain: true }, (err) => {
+  if (!state.client || !state.connected || !state.device) { toast("Brak połączenia z serwerem"); return; }
+  // retained: ekran dostanie drużyny także po włączeniu
+  state.client.publish(`pm/dev/${state.device}/teams`, JSON.stringify(cfg), { qos: 1, retain: true }, (err) => {
     toast(err ? "Nie udało się zapisać" : okText);
   });
-  state.teams = cfg;
+  state.teamsBy[state.device] = cfg;
   fillWynik();
 }
 
@@ -1076,6 +1078,7 @@ function renderFavAlerts() {
 }
 
 async function fillWynik() {
+  $("fav-for").textContent = state.device ? `Drużyny na ekranie: ${deviceName(state.device)}` : "Wybierz ekran w ustawieniach";
   renderFavList();
   renderFavAlerts();
   renderFavAlertStyle();
