@@ -1,6 +1,6 @@
 // Pixel Messenger - pamięć podręczna aplikacji (działa szybko i otwiera się także przy słabym zasięgu).
 // Przy każdej nowej wersji aplikacji zmień CACHE, żeby telefony pobrały nowe pliki.
-const CACHE = "pm-app-0.2.19";
+const CACHE = "pm-app-0.2.20";
 const FILES = [
   "./",
   "index.html",
