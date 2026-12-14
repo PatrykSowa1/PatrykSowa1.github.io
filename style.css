@@ -247,3 +247,10 @@ textarea:focus { outline: none; border-color: var(--accent); }
   box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
   z-index: 20;
 }
+
+/* alerty */
+.al-preview { width: 100%; height: 14px; border-radius: 7px; }
+.al-colors { display: flex; gap: 16px; flex-wrap: wrap; }
+.al-color { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+.al-color input[type="color"] { width: 48px; height: 36px; border: none; padding: 0; background: none; }
+select.text-in { -webkit-appearance: none; appearance: none; }
