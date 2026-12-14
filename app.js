@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.28";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.29";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -264,8 +264,9 @@ function setTheme(c) {
 function renderTheme() {
   const row = $("theme-row");
   if (!row) return;
-  $("theme-for").textContent = state.device ? `Kolor dla ekranu: ${deviceName(state.device)}` : "Wybierz ekran powyżej";
+  $("theme-for").textContent = state.device ? `Kolor aplikacji: ${deviceName(state.device)}` : "Kolor aplikacji";
   const cur = state.device ? themeOf(state.device).toLowerCase() : "";
+  $("theme-cur").style.background = cur || THEME_DEFAULT;
   row.innerHTML = "";
   for (const c of THEME_COLORS) {
     const b = document.createElement("button");
@@ -1562,6 +1563,10 @@ async function checkAppVersion() {
 
 function init() {
   applyTheme();  // kolor zapamiętany dla ostatnio wybranego ekranu - od razu, bez mignięcia
+  $("btn-theme").addEventListener("click", () => {
+    const open = $("theme-box").classList.toggle("hidden") === false;
+    $("theme-chev").textContent = open ? "⌄" : "›";
+  });
   $("app-version").textContent = APP_VERSION;
   $("app-version-2").textContent = APP_VERSION + (STANDALONE ? " · z ikony" : " · w przeglądarce");
   $("btn-update").addEventListener("click", updateAll);
