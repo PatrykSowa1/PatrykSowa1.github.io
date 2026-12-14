@@ -272,3 +272,17 @@ select.text-in { -webkit-appearance: none; appearance: none; }
 .theme-custom { width: 40px; height: 40px; border: none; padding: 0; background: none; }
 .theme-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; margin-right: 6px; vertical-align: middle; }
 .theme-toggle { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none; border: none; color: var(--text); font: inherit; padding: 2px 0; cursor: pointer; text-align: left; }
+
+/* Wysyłanie wiadomości / pytań */
+.seg-row { display: flex; gap: 8px; margin-bottom: 12px; }
+.seg-btn { flex: 1; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.seg-btn.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.sd-preview { height: 64px; border: 5px solid transparent; border-radius: 10px; display: grid; place-items: center; overflow: hidden; white-space: nowrap; font-weight: 700; font-size: 20px; padding: 0 8px; }
+.yes-c { color: #3ddc84; }
+.no-c { color: #ff4f4f; }
+.sd-send { margin-top: 12px; width: 100%; }
+.sd-item { display: flex; gap: 10px; align-items: center; }
+.sd-item > span { flex: 1; min-width: 0; }
+.sd-item button { width: auto; padding: 0 14px; min-height: 40px; }
+.sd-log-row { font-size: 14px; }
+.sd-log-row .row-desc { display: block; }
