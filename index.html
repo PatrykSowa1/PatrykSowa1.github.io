@@ -266,13 +266,6 @@
       <h2>Ekran</h2>
       <ul id="device-list" class="list"></ul>
 
-      <h2>Kolor aplikacji</h2>
-      <div class="card stack">
-        <p class="row-desc" id="theme-for">—</p>
-        <div id="theme-row" class="theme-row"></div>
-        <p class="row-desc">Aplikacja przyjmuje ten kolor, gdy wybierzesz ten ekran – od razu widać, którym ekranem sterujesz.</p>
-      </div>
-
       <h2>Połączenie</h2>
       <div class="card">
         <p><span id="conn-dot" class="dot"></span><span id="conn-text">—</span></p>
@@ -319,6 +312,18 @@
       <div class="card stack">
         <button id="btn-update" class="primary">Zaktualizuj wszystkie ekrany teraz</button>
         <p class="row-desc">Ekrany sprawdzą, czy jest nowa wersja programu, i same ją wgrają (ok. 1 minuty, ekran na chwilę się zrestartuje). Same sprawdzają też co pół godziny.</p>
+      </div>
+
+      <h2>Wygląd</h2>
+      <div class="card stack">
+        <button id="btn-theme" class="theme-toggle" type="button">
+          <span><span id="theme-cur" class="theme-dot"></span><span id="theme-for">Kolor aplikacji</span></span>
+          <span class="chev" id="theme-chev">›</span>
+        </button>
+        <div id="theme-box" class="stack hidden">
+          <div id="theme-row" class="theme-row"></div>
+          <p class="row-desc">Aplikacja przyjmuje ten kolor, gdy wybierzesz ten ekran – od razu widać, którym ekranem sterujesz.</p>
+        </div>
       </div>
 
       <h2>Ten telefon</h2>
