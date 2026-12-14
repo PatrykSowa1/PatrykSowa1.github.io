@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.25";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.26";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -150,6 +150,7 @@ function connect(acc) {
     client.subscribe("pm/shared/text", { qos: 1 });
     client.subscribe("pm/shared/countdown", { qos: 1 });
     client.subscribe("pm/shared/alerts", { qos: 1 });
+    client.subscribe("pm/shared/teams", { qos: 1 });
     client.subscribe("pm/dev/+/timeline", { qos: 1 });
     if (state.device) client.subscribe(`pm/dev/${state.device}/pulpits`, { qos: 1 });
     renderConn();
@@ -167,6 +168,12 @@ function connect(acc) {
       alertsCfg = normAlerts(data);
       if (alertsOpen) renderAlerts();
       if (state.openId === "odliczanie") renderCdAlertStyle();
+      if (state.openId === "wynik") renderFavAlertStyle();
+      return;
+    }
+    if (topic === "pm/shared/teams") {
+      state.teams = data && Array.isArray(data.teams) ? data : { teams: [], al: {} };
+      if (state.openId === "wynik") fillWynik();
       return;
     }
     if (topic === "pm/shared/countdown") {
@@ -575,6 +582,7 @@ let alertsCfg = null, alertsOpen = false, alertsTimer = null;
 const ALERT_DEFAULTS = {
   proba: { c: ALERT_TEST.c, snd: ALERT_TEST.snd, p: ALERT_TEST.p },
   odliczanie: { c: ["#ffd000", "#a040ff"], snd: "melodia", p: "odliczanie" },
+  mecz: { c: ["#ff0000", "#0040ff"], snd: "gwizdek", p: "wynik" },
 };
 
 // Zachowuje wszystkie rodzaje z serwera (każda zakładka zmienia tylko swój)
@@ -914,6 +922,7 @@ function openPulpit(id) {
   if (id === "zegar") fillZegar();
   if (id === "pogoda") fillPogoda();
   if (id === "odliczanie") fillOdliczanie();
+  if (id === "wynik") fillWynik();
   history.pushState({ pulpit: id }, "");  // żeby systemowe "wstecz" wracało do listy, a nie zamykało aplikację
   show("view-pulpit");
 }
@@ -921,6 +930,180 @@ function openPulpit(id) {
 function closePulpit() {
   state.openId = null;
   show("view-main");
+}
+
+// ---------- wynik: ulubione drużyny (wspólne: pm/shared/teams, retained) ----------
+let teamGroups = null;
+
+async function loadTeams() {
+  if (teamGroups) return teamGroups;
+  try {
+    const r = await fetch("teams.json");
+    teamGroups = await r.json();
+  } catch (e) { teamGroups = []; }
+  return teamGroups;
+}
+
+function favCfg() {
+  const t = state.teams || {};
+  return { teams: Array.isArray(t.teams) ? t.teams.slice() : [], al: Object.assign({ start: true, goal: true, end: true }, t.al || {}) };
+}
+
+function sendTeams(cfg, okText) {
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  // retained: ekrany dostaną drużyny także po włączeniu
+  state.client.publish("pm/shared/teams", JSON.stringify(cfg), { qos: 1, retain: true }, (err) => {
+    toast(err ? "Nie udało się zapisać" : okText);
+  });
+  state.teams = cfg;
+  fillWynik();
+}
+
+function logoUrl(t) {
+  return t && t.lg ? `https://a.espncdn.com/combiner/i?img=${t.lg}&w=64&h=64` : "";
+}
+
+function renderFavList() {
+  const ul = $("fav-list");
+  const cfg = favCfg();
+  ul.innerHTML = "";
+  if (!cfg.teams.length) {
+    const li = document.createElement("li");
+    li.className = "row-desc";
+    li.textContent = "Nie wybrano drużyn.";
+    ul.appendChild(li);
+  }
+  cfg.teams.forEach((t, i) => {
+    const li = document.createElement("li");
+    li.className = "fav-row";
+    if (t.lg) {
+      const img = document.createElement("img");
+      img.src = logoUrl(t);
+      img.alt = "";
+      img.className = "fav-logo";
+      li.appendChild(img);
+    }
+    const nm = document.createElement("span");
+    nm.className = "fav-name";
+    nm.textContent = `${i + 1}. ${t.n}`;
+    li.appendChild(nm);
+    if (i > 0) {
+      const up = document.createElement("button");
+      up.type = "button";
+      up.className = "file-btn fav-btn";
+      up.textContent = "↑";
+      up.setAttribute("aria-label", "Wyżej");
+      up.addEventListener("click", () => {
+        const c = favCfg();
+        [c.teams[i - 1], c.teams[i]] = [c.teams[i], c.teams[i - 1]];
+        sendTeams(c, "Kolejność zapisana ✓");
+      });
+      li.appendChild(up);
+    }
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "file-btn fav-btn";
+    del.textContent = "✕";
+    del.setAttribute("aria-label", "Usuń");
+    del.addEventListener("click", () => {
+      const c = favCfg();
+      c.teams.splice(i, 1);
+      sendTeams(c, "Drużyna usunięta");
+    });
+    li.appendChild(del);
+    ul.appendChild(li);
+  });
+}
+
+function fillFavTeams() {
+  const g = (teamGroups || [])[+$("fav-league").value];
+  const sel = $("fav-team");
+  sel.innerHTML = "";
+  for (const t of g ? g.t : []) {
+    const o = document.createElement("option");
+    o.value = t.id;
+    o.textContent = t.n;
+    sel.appendChild(o);
+  }
+}
+
+function renderFavAlertStyle() {
+  const box = $("fav-alert-style");
+  if (box.contains(document.activeElement)) return;  // nie przerywaj wyboru koloru
+  const cfg = alertType("mecz");
+  box.innerHTML = "";
+  const [prev, colors] = alertColorsEls(cfg);
+  const snd = alertSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; });
+  const test = document.createElement("button");
+  test.className = "file-btn";
+  test.type = "button";
+  test.textContent = "Wyślij próbny alert na ten ekran";
+  test.addEventListener("click", () => {
+    const f = favCfg().teams[0];
+    sendTestAlert({ type: "mecz", text: `GOL! ${f ? f.n : "Polska"} 1:0`, pulpit: f ? `wynik:${f.id}` : "wynik" });
+  });
+  box.append(prev, colors, snd, test);
+}
+
+function renderFavAlerts() {
+  const box = $("fav-alerts");
+  const cfg = favCfg();
+  box.innerHTML = "";
+  for (const [k, name] of [["start", "Start meczu"], ["goal", "Gol (każdej z drużyn)"], ["end", "Koniec meczu"]]) {
+    const lab = document.createElement("label");
+    lab.className = "row-toggle";
+    const txt = document.createElement("span");
+    const nm = document.createElement("span");
+    nm.className = "row-name";
+    nm.textContent = name;
+    txt.appendChild(nm);
+    const sw = document.createElement("span");
+    sw.className = "switch";
+    const inp = document.createElement("input");
+    inp.type = "checkbox";
+    inp.checked = cfg.al[k] !== false;
+    const sl = document.createElement("span");
+    sl.className = "slider";
+    sw.append(inp, sl);
+    lab.append(txt, sw);
+    inp.addEventListener("change", () => {
+      const c = favCfg();
+      c.al[k] = inp.checked;
+      sendTeams(c, inp.checked ? "Alert włączony ✓" : "Alert wyłączony");
+    });
+    box.appendChild(lab);
+  }
+}
+
+async function fillWynik() {
+  renderFavList();
+  renderFavAlerts();
+  renderFavAlertStyle();
+  const groups = await loadTeams();
+  const ls = $("fav-league");
+  if (!ls.options.length) {
+    groups.forEach((g, i) => {
+      const o = document.createElement("option");
+      o.value = i;
+      o.textContent = g.l;
+      ls.appendChild(o);
+    });
+    fillFavTeams();
+  }
+}
+
+function setupWynik() {
+  $("fav-league").addEventListener("change", fillFavTeams);
+  $("btn-fav-add").addEventListener("click", () => {
+    const g = (teamGroups || [])[+$("fav-league").value];
+    const t = g && g.t.find((x) => x.id === $("fav-team").value);
+    if (!t) return;
+    const c = favCfg();
+    if (c.teams.some((x) => x.id === t.id)) { toast("Ta drużyna już jest na liście"); return; }
+    if (c.teams.length >= 6) { toast("Najwyżej 6 drużyn"); return; }
+    c.teams.push({ id: t.id, n: t.n, a: t.a, lg: t.lg });
+    sendTeams(c, `${t.n} dodana ✓`);
+  });
 }
 
 // ---------- odliczanie (wspólne: pm/shared/countdown, retained) ----------
@@ -1343,6 +1526,7 @@ function init() {
   setupPhotoAdjust();
   setupPogoda();
   setupOdliczanie();
+  setupWynik();
   $("btn-wifi-add").addEventListener("click", () => addWifi(false));
   $("btn-wifi-add-all").addEventListener("click", () => addWifi(true));
   $("btn-photo-delete").addEventListener("click", () => {
