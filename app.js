@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.3.0";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.3.1";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -231,6 +231,7 @@ function connect(acc) {
       renderHeader();
       // tylko przy zmianie koloru - przerysowanie zamknęłoby otwartą paletę barw
       if (id === state.device && state.openId === "zegar" && data.clock_color !== prevClock) renderSwatches("clock-colors", data.clock_color, sendClockColor);
+      if (id === state.device && state.openId === "zegar") renderUnder();
       if (id === state.device && state.openId === "pogoda") fillPogoda();
     } else if (what === "pulpits" && id === state.device) {
       applyConfig(data);
@@ -952,6 +953,22 @@ function fillZegar(withText = true) {
   renderSwatches("msg-colors", msgColor, (c) => { msgColor = c; }, (c) => { msgColor = c; });
   const d = state.devices[state.device];
   renderSwatches("clock-colors", d && d.clock_color, sendClockColor);
+  renderUnder();
+}
+
+// co ekran pokazuje pod zegarem, gdy nie ma wiadomości (bit 1 = pogoda, bit 2 = mecz na żywo)
+function renderUnder() {
+  const d = state.devices[state.device] || {};
+  const u = Number.isFinite(d.under) ? d.under : 0;
+  $("under-w").checked = !!(u & 1);
+  $("under-m").checked = !!(u & 2);
+}
+
+function sendUnder() {
+  const w = $("under-w").checked, m = $("under-m").checked;
+  const d = state.devices[state.device];
+  if (d) d.under = (w ? 1 : 0) | (m ? 2 : 0);
+  sendCmd({ cmd: "under", w, m }, w || m ? "Zapisano ✓" : "Pod zegarem pusto");
 }
 
 function sendClockColor(c) {
@@ -1753,6 +1770,8 @@ function setupSend() {
     }
   });
   $("sd-send").addEventListener("click", sendToScreen);
+  $("under-w").addEventListener("change", sendUnder);
+  $("under-m").addEventListener("change", sendUnder);
   $("btn-send").addEventListener("click", openSend);
   $("btn-send-back").addEventListener("click", () => history.back());  // -> popstate -> closeSend
 }
