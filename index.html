@@ -77,9 +77,19 @@
 
       <!-- Wynik meczu -->
       <div class="opts hidden" data-for="wynik">
-        <h2>Mecz</h2>
-        <div class="card">
-          <p class="row-desc">Na razie pokazuje przykładowy wynik Ruch – Warta. Wybór drużyny i wyniki na żywo – wkrótce.</p>
+        <h2>Ulubione drużyny</h2>
+        <div class="card stack">
+          <p class="row-desc">Każda drużyna to osobna strona na ekranie – przełączasz przyciskami w bok. W trakcie meczu: minuta, wynik i herby; poza meczem na zmianę ostatni wynik i termin następnego meczu.</p>
+          <ul id="fav-list" class="wifi-list"></ul>
+          <select id="fav-league" class="text-in"></select>
+          <select id="fav-team" class="text-in"></select>
+          <button id="btn-fav-add" class="primary" type="button">Dodaj drużynę</button>
+          <p class="row-desc">Drużyny są wspólne – te same na obu ekranach. Dane: ESPN (piłka nożna), na żywo z opóźnieniem ok. 1–2 min.</p>
+        </div>
+        <h2>Alerty meczowe</h2>
+        <div class="card stack">
+          <div id="fav-alerts" class="stack"></div>
+          <div id="fav-alert-style" class="stack"></div>
         </div>
       </div>
 
