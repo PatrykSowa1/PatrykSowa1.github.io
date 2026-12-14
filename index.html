@@ -31,9 +31,9 @@
     </header>
 
     <main class="content">
-      <p class="hint">Przeciągnij <span class="hint-grip">⠿</span>, żeby zmienić kolejność na ekranie. Odznacz, żeby pulpit był pomijany. Dotknij nazwy, żeby otworzyć opcje.</p>
+      <p class="hint">Przeciągnij <span class="hint-grip">⠿</span>, aby zmienić kolejność.</p>
       <ul id="pulpit-list" class="list"></ul>
-      <p id="offline-note" class="note hidden">Brak połączenia z serwerem — zmiany zapiszą się, gdy połączenie wróci.</p>
+      <p id="offline-note" class="note hidden">Brak połączenia – zmiany zapiszą się później.</p>
     </main>
   </section>
 
@@ -54,27 +54,24 @@
         <label class="row-toggle">
           <span>
             <span class="row-name">Pokazuj w kolejce</span>
-            <span class="row-desc">Przyciski na ekranie przełączają tylko włączone pulpity</span>
           </span>
           <span class="switch"><input type="checkbox" id="pulpit-on"><span class="slider"></span></span>
         </label>
-        <button id="btn-show-now" class="primary">Pokaż teraz na ekranie</button>
-        <button id="btn-show-all" class="file-btn">Pokaż teraz na wszystkich ekranach</button>
+        <button id="btn-show-now" class="primary">Pokaż teraz</button>
+        <button id="btn-show-all" class="file-btn">Pokaż na wszystkich ekranach</button>
       </div>
 
       <!-- Zegar i wiadomość -->
       <div class="opts hidden" data-for="zegar">
-        <h2>Wiadomość</h2>
+        <h2>Wiadomość <span class="tag">oba ekrany</span></h2>
         <div class="card stack">
           <textarea id="msg-text" rows="3" maxlength="120" placeholder="Napisz coś…"></textarea>
           <div class="swatches" id="msg-colors"></div>
-          <button id="btn-msg-send" class="primary">Wyślij wiadomość</button>
-          <p class="row-desc">Wiadomość pojawia się na obu ekranach. Puste pole = brak wiadomości.</p>
+          <button id="btn-msg-send" class="primary">Wyślij</button>
         </div>
         <h2>Kolor zegara</h2>
         <div class="card stack">
           <div class="swatches" id="clock-colors"></div>
-          <p class="row-desc">Tylko na tym ekranie.</p>
         </div>
       </div>
 
@@ -82,13 +79,10 @@
       <div class="opts hidden" data-for="wynik">
         <h2>Ulubione drużyny</h2>
         <div class="card stack">
-          <p class="row-desc">Każda drużyna to osobna strona na ekranie – przełączasz przyciskami w bok. W trakcie meczu: minuta, wynik i herby; poza meczem na zmianę ostatni wynik i termin następnego meczu.</p>
-          <p class="row-name" id="fav-for">—</p>
           <ul id="fav-list" class="wifi-list"></ul>
           <select id="fav-league" class="text-in"></select>
           <select id="fav-team" class="text-in"></select>
           <button id="btn-fav-add" class="primary" type="button">Dodaj drużynę</button>
-          <p class="row-desc">Każdy ekran ma swoje drużyny (ekran wybierasz w ustawieniach). Dane: ESPN (piłka nożna), na żywo z opóźnieniem ok. 1–2 min.</p>
         </div>
         <h2>Alerty meczowe</h2>
         <div class="card stack">
@@ -99,7 +93,7 @@
 
       <!-- Zdjęcie -->
       <div class="opts hidden" data-for="zdjecie">
-        <h2>Nowe zdjęcie</h2>
+        <h2>Zdjęcie <span class="tag">oba ekrany</span></h2>
         <div class="card stack">
           <label class="file-btn">
             <input type="file" id="photo-file" accept="image/*">
@@ -107,7 +101,6 @@
           </label>
           <div id="photo-preview-wrap" class="preview-wrap hidden">
             <canvas id="photo-preview" width="320" height="320"></canvas>
-            <p class="row-desc">Tak będzie wyglądać na ekranie (64×64 diody, środek zdjęcia).</p>
             <button id="btn-photo-adjust" class="file-btn" type="button">Dostosuj obraz ▾</button>
             <div id="photo-adjust" class="adjust hidden">
               <label class="slider-row">
@@ -133,54 +126,45 @@
               <button id="btn-photo-reset" class="file-btn" type="button">Przywróć domyślne</button>
             </div>
           </div>
-          <button id="btn-photo-send" class="primary" disabled>Wyślij na ekrany</button>
-          <p class="row-desc">Zdjęcie jest wspólne – trafia od razu na wszystkie ekrany.</p>
-        </div>
-        <h2>Zapisane zdjęcie</h2>
-        <div class="card">
+          <button id="btn-photo-send" class="primary" disabled>Wyślij</button>
           <button id="btn-photo-delete" class="danger">Usuń zdjęcie z ekranów</button>
         </div>
       </div>
 
       <!-- Pogoda -->
       <div class="opts hidden" data-for="pogoda">
-        <h2>Pogoda na tym ekranie</h2>
+        <h2>Teraz</h2>
         <div class="card stack">
           <p id="wx-now" class="row-name">—</p>
           <p id="wx-loc" class="row-desc">—</p>
-          <p class="row-desc">Na ekranie: przyciski w bok zmieniają stronę (teraz ↔ dziś ↔ jutro), oba naraz otwierają menu. Po minucie ekran sam wraca do „teraz”.</p>
         </div>
         <h2>Lokalizacja</h2>
         <div class="card stack">
           <input id="wx-city" class="text-in" type="search" enterkeyhint="search" placeholder="Wpisz miasto, np. Kraków">
           <button id="btn-wx-search" class="file-btn" type="button">Szukaj</button>
           <div id="wx-results" class="stack"></div>
-          <button id="btn-wx-auto" class="file-btn" type="button">Ustalaj automatycznie</button>
-          <p class="row-desc">Automatycznie = ekran sam sprawdza, gdzie jest (po internecie, z którego korzysta). Każdy ekran ma swoją lokalizację – tu zmieniasz tylko ten.</p>
+          <button id="btn-wx-auto" class="file-btn" type="button">Ustal automatycznie</button>
         </div>
       </div>
 
       <!-- Odliczanie -->
       <div class="opts hidden" data-for="odliczanie">
-        <h2>Odliczanie do</h2>
+        <h2>Odliczanie <span class="tag">oba ekrany</span></h2>
         <div class="card stack">
           <input id="cd-title" class="text-in" type="text" maxlength="30" placeholder="Do czego? np. Wakacje">
           <input id="cd-date" class="text-in" type="datetime-local">
           <label class="row-toggle">
             <span>
               <span class="row-name">Minuty i sekundy</span>
-              <span class="row-desc">Wyłączone = ekran pokazuje tylko dni i godziny</span>
             </span>
             <span class="switch"><input type="checkbox" id="cd-hms" checked><span class="slider"></span></span>
           </label>
           <button id="btn-cd-save" class="primary" type="button">Zapisz odliczanie</button>
           <p id="cd-info" class="row-desc"></p>
-          <button id="btn-cd-clear" class="file-btn" type="button">Usuń odliczanie</button>
-          <p class="row-desc">Odliczanie jest wspólne – ta sama data na wszystkich ekranach.</p>
+          <button id="btn-cd-clear" class="danger" type="button">Usuń odliczanie</button>
         </div>
-        <h2>Alerty odliczania</h2>
+        <h2>Alerty</h2>
         <div class="card stack">
-          <p class="row-desc">Ekran da znać dźwiękiem i kolorową ramką, a potem zostawi pasek nad przyciskiem – przytrzymaj go, żeby otworzyć odliczanie. Kolory i dźwięk są wspólne – na obu ekranach to samo. Przy wyborze dźwięku telefon go zagra.</p>
           <div id="cd-alerts" class="stack"></div>
           <div id="cd-alert-style" class="stack"></div>
         </div>
@@ -190,7 +174,7 @@
       <div class="opts hidden" data-for="qr">
         <h2>Kod QR</h2>
         <div class="card">
-          <p class="row-desc">Zeskanuj kod telefonem, żeby otworzyć tę aplikację bez logowania. Po 60 sekundach ekran sam wraca do zegara.</p>
+          <p class="row-desc">Zeskanuj kod z ekranu, aby otworzyć aplikację na innym telefonie.</p>
         </div>
       </div>
     </main>
@@ -202,7 +186,7 @@
       <button id="btn-alerts-back" class="icon-btn" aria-label="Wróć">
         <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
       </button>
-      <div class="title"><h1>Alerty</h1><p class="sub">Wspólne dla obu ekranów</p></div>
+      <div class="title"><h1>Alerty</h1><p class="sub">Oba ekrany</p></div>
       <span class="icon-btn spacer"></span>
     </header>
     <main class="content">
@@ -212,13 +196,12 @@
           <input type="range" id="al-vol" min="0" max="100" step="5">
         </label>
         <label class="slider-row">
-          <span class="slider-head"><span>Czas ramki z tekstem (wszystkie alerty)</span><span id="al-dur-val"></span></span>
+          <span class="slider-head"><span>Czas napisu</span><span id="al-dur-val"></span></span>
           <input type="range" id="al-dur" min="3" max="30" step="1">
         </label>
-        <p class="row-desc">Po alercie nad przyciskiem świeci pasek w kolorach alertu. Przytrzymaj ten przycisk (1 s), żeby otworzyć alert – wtedy pasek znika. Pierwszy alert jest nad prawym przyciskiem, następny nad lewym. W nocy przy zegarze i przy wyłączonym ekranie alert jest cichy – pojawia się tylko pasek.</p>
         <p class="row-desc" id="al-pending"></p>
       </div>
-      <h2>Alert próbny</h2>
+      <h2>Próba</h2>
       <div id="al-types" class="stack"></div>
     </main>
   </section>
@@ -229,16 +212,16 @@
       <button id="btn-send-back" class="icon-btn" aria-label="Wróć">
         <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
       </button>
-      <div class="title"><h1>Wyślij na ekran</h1><p class="sub" id="send-sub">Wiadomość albo pytanie TAK / NIE</p></div>
+      <div class="title"><h1>Wyślij na ekran</h1></div>
       <span class="icon-btn spacer"></span>
     </header>
     <main class="content">
       <div class="seg-row">
         <button type="button" id="sd-kind-msg" class="seg-btn">Wiadomość</button>
-        <button type="button" id="sd-kind-q" class="seg-btn">Pytanie TAK / NIE</button>
+        <button type="button" id="sd-kind-q" class="seg-btn">Pytanie</button>
       </div>
       <div class="card stack">
-        <label class="slider-row"><span class="row-desc">Na ekran</span><select id="sd-target" class="text-in"></select></label>
+        <label class="field"><span>Do</span><select id="sd-target" class="text-in"></select></label>
         <input id="sd-text" class="text-in" type="text" maxlength="90" placeholder="Treść">
         <div id="sd-preview" class="sd-preview"><span id="sd-preview-text"></span></div>
         <div class="al-colors">
@@ -246,36 +229,37 @@
           <label class="al-color">Ramka 1 <input type="color" id="sd-c1"></label>
           <label class="al-color">Ramka 2 <input type="color" id="sd-c2"></label>
         </div>
-        <label class="slider-row"><span class="row-desc">Dźwięk</span>
+        <label class="field"><span>Dźwięk</span>
           <span class="al-sound-row"><select id="sd-snd" class="text-in"></select><button type="button" id="sd-play" class="file-btn al-play" aria-label="Posłuchaj">▶</button></span>
         </label>
-        <label class="slider-row"><span class="row-desc">Powtarzaj dźwięk, aż ktoś zamknie</span><select id="sd-rep" class="text-in"></select></label>
-        <label class="slider-row"><span class="row-desc">Jak długo na całym ekranie</span><select id="sd-dur" class="text-in"></select></label>
-        <p class="row-desc">Potem zostaje pasek nad przyciskiem (przytrzymaj go 1 s, żeby pokazać znowu). Zamknąć można tylko przyciskiem na ekranie albo tutaj w aplikacji.</p>
+        <label class="field"><span>Powtarzaj dźwięk</span><select id="sd-rep" class="text-in"></select></label>
+        <label class="field"><span>Na całym ekranie</span><select id="sd-dur" class="text-in"></select></label>
       </div>
       <div id="sd-q-box" class="card stack hidden">
-        <p class="row-desc">Na ekranie: lewy przycisk = <b class="yes-c">TAK</b>, prawy przycisk = <b class="no-c">NIE</b>.</p>
-        <label class="slider-row"><span class="row-desc">Po odpowiedzi <b class="yes-c">TAK</b></span><select id="sd-yes-a" class="text-in"></select></label>
+        <label class="field"><span>Po <b class="yes-c">TAK</b></span><select id="sd-yes-a" class="text-in"></select></label>
         <input id="sd-yes-t" class="text-in" type="text" maxlength="60" placeholder="Napis po TAK">
         <select id="sd-yes-m" class="text-in"></select>
-        <label class="slider-row"><span class="row-desc">Po odpowiedzi <b class="no-c">NIE</b></span><select id="sd-no-a" class="text-in"></select></label>
+        <label class="field"><span>Po <b class="no-c">NIE</b></span><select id="sd-no-a" class="text-in"></select></label>
         <input id="sd-no-t" class="text-in" type="text" maxlength="60" placeholder="Napis po NIE">
         <select id="sd-no-m" class="text-in"></select>
       </div>
       <div class="card stack">
         <label class="row-toggle">
           <span>
-            <span class="row-name" id="sd-notify-name">Powiadom mnie, gdy zamknie</span>
-            <span class="row-desc">Powiadomienie na ten telefon, także gdy aplikacja jest zamknięta.</span>
+            <span class="row-name" id="sd-notify-name">Powiadom, gdy zamknie</span>
           </span>
           <span class="switch"><input type="checkbox" id="sd-notify"><span class="slider"></span></span>
         </label>
       </div>
       <button id="sd-send" class="primary sd-send">Wyślij</button>
-      <h2>Teraz na ekranach</h2>
-      <div id="sd-active" class="stack"></div>
-      <h2>Ostatnie</h2>
-      <div id="sd-log" class="card stack"></div>
+      <div id="sd-active-wrap" class="hidden">
+        <h2>Otwarte na ekranach</h2>
+        <div id="sd-active" class="stack"></div>
+      </div>
+      <div id="sd-log-wrap" class="hidden">
+        <h2>Ostatnie</h2>
+        <div id="sd-log" class="card stack"></div>
+      </div>
     </main>
   </section>
 
@@ -299,9 +283,9 @@
       </div>
 
       <h2>Zmiany jasności</h2>
-      <p class="hint">Od podanej godziny ekran świeci tak, aż do następnej zmiany. Ostatnia zmiana trwa przez północ aż do pierwszej.</p>
+      <p class="hint">Każda zmiana trwa do następnej.</p>
       <ul id="tl-list" class="list"></ul>
-      <p id="tl-empty" class="note hidden">Brak harmonogramu – jasność ustawia się automatycznie (dzień, wieczór od zachodu słońca, noc 22:00–6:00).</p>
+      <p id="tl-empty" class="note hidden">Brak harmonogramu – jasność ustawia się automatycznie.</p>
       <button id="btn-tl-add" class="file-btn tl-add">+ Dodaj zmianę</button>
 
       <div class="card stack tl-save">
@@ -336,7 +320,7 @@
           <div class="item-body tap">
             <div class="item-text">
               <div class="item-name">Harmonogram</div>
-              <div class="item-desc" id="schedule-summary">Jasność o różnych porach dnia</div>
+              <div class="item-desc" id="schedule-summary">Jasność w ciągu dnia</div>
             </div>
             <span class="chev">›</span>
           </div>
@@ -349,7 +333,7 @@
           <div class="item-body tap">
             <div class="item-text">
               <div class="item-name">Alerty</div>
-              <div class="item-desc">Dźwięk, kolory ramki i czas wyświetlania</div>
+              <div class="item-desc">Głośność i czas napisu</div>
             </div>
             <span class="chev">›</span>
           </div>
@@ -358,19 +342,16 @@
 
       <h2>Sieci Wi-Fi</h2>
       <div class="card stack">
-        <p class="row-desc" id="wifi-for">—</p>
         <ul id="wifi-list" class="wifi-list"></ul>
-        <input id="wifi-ssid" class="text-in" type="text" maxlength="32" placeholder="Nazwa sieci (dokładnie jak w telefonie)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-        <input id="wifi-pass" class="text-in" type="password" maxlength="64" placeholder="Hasło do sieci" autocomplete="new-password">
-        <button id="btn-wifi-add" class="primary" type="button">Dodaj do tego ekranu</button>
+        <input id="wifi-ssid" class="text-in" type="text" maxlength="32" placeholder="Nazwa sieci" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <input id="wifi-pass" class="text-in" type="password" maxlength="64" placeholder="Hasło" autocomplete="new-password">
+        <button id="btn-wifi-add" class="primary" type="button">Dodaj sieć</button>
         <button id="btn-wifi-add-all" class="file-btn" type="button">Dodaj do wszystkich ekranów</button>
-        <p class="row-desc">Ekran pamięta do 5 sieci i sam łączy się z tą, która jest w zasięgu – po przeniesieniu do innego domu nie trzeba nic ustawiać. Hasło trafia tylko do ekranu, aplikacja go nie pokazuje.</p>
       </div>
 
       <h2>Aktualizacje</h2>
       <div class="card stack">
-        <button id="btn-update" class="primary">Zaktualizuj wszystkie ekrany teraz</button>
-        <p class="row-desc">Ekrany sprawdzą, czy jest nowa wersja programu, i same ją wgrają (ok. 1 minuty, ekran na chwilę się zrestartuje). Same sprawdzają też co pół godziny.</p>
+        <button id="btn-update" class="file-btn">Sprawdź aktualizacje ekranów</button>
       </div>
 
       <h2>Wygląd</h2>
@@ -381,7 +362,6 @@
         </button>
         <div id="theme-box" class="stack hidden">
           <div id="theme-row" class="theme-row"></div>
-          <p class="row-desc">Aplikacja przyjmuje ten kolor, gdy wybierzesz ten ekran – od razu widać, którym ekranem sterujesz.</p>
         </div>
       </div>
 
