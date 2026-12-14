@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.27";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.28";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -26,6 +26,7 @@ const KNOWN = { "6474": "Ekran niebieski", "6300": "Ekran różowy" };
 
 const $ = (id) => document.getElementById(id);
 const state = {
+  themeBy: {},  // id ekranu -> kolor motywu aplikacji
   teamsBy: {},  // id ekranu -> {teams, al}
   client: null,
   connected: false,
@@ -152,6 +153,7 @@ function connect(acc) {
     client.subscribe("pm/shared/countdown", { qos: 1 });
     client.subscribe("pm/shared/alerts", { qos: 1 });
     client.subscribe("pm/dev/+/teams", { qos: 1 });
+    client.subscribe("pm/dev/+/theme", { qos: 1 });
     client.subscribe("pm/dev/+/timeline", { qos: 1 });
     if (state.device) client.subscribe(`pm/dev/${state.device}/pulpits`, { qos: 1 });
     renderConn();
@@ -170,6 +172,16 @@ function connect(acc) {
       if (alertsOpen) renderAlerts();
       if (state.openId === "odliczanie") renderCdAlertStyle();
       if (state.openId === "wynik") renderFavAlertStyle();
+      return;
+    }
+    if (what === "theme") {  // kolor aplikacji dla tego ekranu (wspólny dla wszystkich telefonów)
+      if (data && /^#[0-9a-f]{6}$/i.test(data.c || "")) {
+        state.themeBy[id] = data.c;
+        localStorage.setItem(`pm_theme_${id}`, data.c);
+        if (id === state.device) applyTheme();
+        renderTheme();
+        renderDevices();
+      }
       return;
     }
     if (what === "teams") {  // ulubione drużyny - osobne dla każdego ekranu
@@ -217,7 +229,60 @@ function selectDevice(id) {
   renderList();
   renderHeader();
   renderDevices();
+  applyTheme();
+  renderTheme();
   if (state.openId === "wynik") fillWynik();
+}
+
+// ---------- kolor aplikacji (osobny dla każdego ekranu: pm/dev/<id>/theme, retained) ----------
+const THEME_DEFAULT = "#4fa8ff";
+const THEME_COLORS = ["#4fa8ff", "#ff5fa2", "#ffd23f", "#3ddc84", "#ff8a3d", "#b07cff", "#ff4f4f", "#2ee6e6", "#ffffff"];
+
+function themeOf(id) {
+  return state.themeBy[id] || localStorage.getItem(`pm_theme_${id}`) || THEME_DEFAULT;
+}
+
+function applyTheme() {
+  const c = state.device ? themeOf(state.device) : THEME_DEFAULT;
+  const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  document.documentElement.style.setProperty("--accent", c);
+  document.documentElement.style.setProperty("--on-accent", lum > 140 ? "#0b0b0b" : "#ffffff");
+}
+
+function setTheme(c) {
+  if (!state.device) { toast("Najpierw wybierz ekran"); return; }
+  state.themeBy[state.device] = c;
+  localStorage.setItem(`pm_theme_${state.device}`, c);
+  applyTheme();
+  renderTheme();
+  if (state.client && state.connected) {
+    state.client.publish(`pm/dev/${state.device}/theme`, JSON.stringify({ c }), { qos: 1, retain: true });
+  }
+}
+
+function renderTheme() {
+  const row = $("theme-row");
+  if (!row) return;
+  $("theme-for").textContent = state.device ? `Kolor dla ekranu: ${deviceName(state.device)}` : "Wybierz ekran powyżej";
+  const cur = state.device ? themeOf(state.device).toLowerCase() : "";
+  row.innerHTML = "";
+  for (const c of THEME_COLORS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "theme-sw" + (c === cur ? " sel" : "");
+    b.style.background = c;
+    b.setAttribute("aria-label", `Kolor ${c}`);
+    b.addEventListener("click", () => setTheme(c));
+    row.appendChild(b);
+  }
+  const inp = document.createElement("input");
+  inp.type = "color";
+  inp.className = "theme-custom";
+  inp.value = cur || THEME_DEFAULT;
+  inp.setAttribute("aria-label", "Własny kolor");
+  inp.addEventListener("change", () => setTheme(inp.value));
+  row.appendChild(inp);
 }
 
 // Konfiguracja przyszła z serwera (zapamiętana dla tego ekranu)
@@ -347,6 +412,10 @@ function renderDevices() {
       <div class="item-body"><div class="item-name"></div><div class="item-desc"></div></div>
       <span class="dot"></span>`;
     li.querySelector(".item-name").textContent = deviceName(id);
+    const td = document.createElement("span");  // kolor aplikacji tego ekranu
+    td.className = "theme-dot";
+    td.style.background = themeOf(id);
+    li.querySelector(".item-name").prepend(td);
     li.querySelector(".item-desc").textContent = d && d.online
       ? `Online · wersja ${d.version || "?"}${d.temp_board ? ` · ${d.temp_board.toFixed(1)} °C` : ""}`
       : "Offline";
@@ -1492,10 +1561,11 @@ async function checkAppVersion() {
 // ---------- start ----------
 
 function init() {
+  applyTheme();  // kolor zapamiętany dla ostatnio wybranego ekranu - od razu, bez mignięcia
   $("app-version").textContent = APP_VERSION;
   $("app-version-2").textContent = APP_VERSION + (STANDALONE ? " · z ikony" : " · w przeglądarce");
   $("btn-update").addEventListener("click", updateAll);
-  $("btn-settings").addEventListener("click", () => { renderDevices(); renderScheduleSummary(); show("view-settings"); });
+  $("btn-settings").addEventListener("click", () => { renderDevices(); renderScheduleSummary(); renderTheme(); show("view-settings"); });
   $("btn-back").addEventListener("click", () => show("view-main"));
   $("btn-pulpit-back").addEventListener("click", () => history.back());  // -> popstate -> closePulpit
   $("pulpit-on").addEventListener("change", (e) => {
