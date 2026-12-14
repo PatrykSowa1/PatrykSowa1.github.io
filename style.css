@@ -254,3 +254,6 @@ textarea:focus { outline: none; border-color: var(--accent); }
 .al-color { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
 .al-color input[type="color"] { width: 48px; height: 36px; border: none; padding: 0; background: none; }
 select.text-in { -webkit-appearance: none; appearance: none; }
+.al-sound-row { display: flex; gap: 8px; align-items: stretch; }
+.al-sound-row select { flex: 1; min-width: 0; }
+.al-play { width: 56px; flex: none; padding: 0; font-size: 18px; }
