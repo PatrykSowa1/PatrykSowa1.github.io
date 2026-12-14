@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.23";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.24";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -621,6 +621,50 @@ function alertColorsEls(cfg) {
   return [prev, colors];
 }
 
+// ---------- podgląd dźwięku na telefonie (te same tony, które gra ekran - alerts.c) ----------
+const SOUND_SEQ = {
+  pip: [[1000, 160]],
+  podwojny: [[1200, 120], [0, 90], [1200, 120]],
+  dzwonek: [[880, 350, 0, 1], [660, 600, 0, 1]],
+  melodia: [[523, 120], [659, 120], [784, 120], [1047, 300, 0, 1]],
+  gwizdek: [[2800, 180, 28], [0, 120], [2800, 180, 28], [0, 120], [2800, 550, 28]],
+  alarm: [[900, 150], [700, 150], [900, 150], [700, 150], [900, 150], [700, 150], [900, 150], [700, 150]],
+};
+let audioCtx = null, audioSrc = null;
+
+function playAlertSound(name) {
+  const seq = SOUND_SEQ[name];
+  if (!seq) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const sr = audioCtx.sampleRate;
+    const total = seq.reduce((n, [, ms]) => n + Math.round(sr * ms / 1000), 0);
+    const buf = audioCtx.createBuffer(1, total, sr);
+    const out = buf.getChannelData(0);
+    const vol = (alertsCfg ? alertsCfg.vol : 50) / 100;
+    let pos = 0;
+    for (const [f, ms, trill, decay] of seq) {
+      const n = Math.round(sr * ms / 1000), fade = Math.round(sr * 0.006);
+      for (let i = 0; f && i < n; i++) {
+        const t = i / sr;
+        let env = 1;
+        if (i < fade) env = i / fade;
+        if (n - i < fade) env = (n - i) / fade;
+        if (decay) env *= Math.exp(-4 * i / n);
+        if (trill) env *= 0.55 + 0.45 * Math.sin(2 * Math.PI * trill * t);
+        out[pos + i] = Math.sin(2 * Math.PI * f * t) * env * 0.6 * vol;
+      }
+      pos += n;
+    }
+    if (audioSrc) try { audioSrc.stop(); } catch (e) { /* już skończył */ }
+    audioSrc = audioCtx.createBufferSource();
+    audioSrc.buffer = buf;
+    audioSrc.connect(audioCtx.destination);
+    audioSrc.start();
+  } catch (e) { console.warn("audio", e); }
+}
+
 function alertSelect(label, opts, val, onChange) {
   const lab = document.createElement("label");
   lab.className = "slider-row";
@@ -635,8 +679,25 @@ function alertSelect(label, opts, val, onChange) {
     if (v === val) o.selected = true;
     sel.appendChild(o);
   }
-  sel.addEventListener("change", () => { onChange(sel.value); saveAlerts(); });
-  lab.append(sp, sel);
+  sel.addEventListener("change", () => {
+    onChange(sel.value);
+    saveAlerts();
+    if (opts === ALERT_SOUNDS) playAlertSound(sel.value);  // posłuchaj od razu na telefonie
+  });
+  if (opts === ALERT_SOUNDS) {
+    const row = document.createElement("div");
+    row.className = "al-sound-row";
+    const play = document.createElement("button");
+    play.type = "button";
+    play.className = "file-btn al-play";
+    play.textContent = "▶";
+    play.setAttribute("aria-label", "Posłuchaj");
+    play.addEventListener("click", (e) => { e.preventDefault(); playAlertSound(sel.value); });
+    row.append(sel, play);
+    lab.append(sp, row);
+  } else {
+    lab.append(sp, sel);
+  }
   return lab;
 }
 
@@ -1276,6 +1337,7 @@ function init() {
   $("btn-schedule").addEventListener("click", openSchedule);
   $("btn-alerts").addEventListener("click", openAlerts);
   $("btn-alerts-back").addEventListener("click", () => history.back());  // -> popstate -> closeAlerts
+  $("al-vol").addEventListener("change", () => playAlertSound(alertType("proba").snd));
   $("al-vol").addEventListener("input", (e) => { alertsCfg.vol = +e.target.value; $("al-vol-val").textContent = alertsCfg.vol ? `${alertsCfg.vol} %` : "wyciszone"; saveAlerts(); });
   $("al-dur").addEventListener("input", (e) => { alertsCfg.dur = +e.target.value; $("al-dur-val").textContent = `${alertsCfg.dur} s`; saveAlerts(); });
   $("btn-schedule-back").addEventListener("click", () => history.back());  // -> popstate -> closeSchedule
