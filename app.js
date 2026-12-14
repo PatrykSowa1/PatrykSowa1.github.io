@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.22";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.23";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -166,6 +166,7 @@ function connect(acc) {
     if (topic === "pm/shared/alerts") {
       alertsCfg = normAlerts(data);
       if (alertsOpen) renderAlerts();
+      if (state.openId === "odliczanie") renderCdAlertStyle();
       return;
     }
     if (topic === "pm/shared/countdown") {
@@ -570,18 +571,81 @@ const ALERT_PULPITS = [["", "Pokaż alert jeszcze raz"], ["zegar", "Zegar"], ["w
   ["odliczanie", "Odliczanie"], ["zdjecie", "Zdjęcie"]];
 let alertsCfg = null, alertsOpen = false, alertsTimer = null;
 
+// domyślne kolory/dźwięki (takie same jak w programie ekranu)
+const ALERT_DEFAULTS = {
+  proba: { c: ALERT_TEST.c, snd: ALERT_TEST.snd, p: ALERT_TEST.p },
+  odliczanie: { c: ["#ffd000", "#a040ff"], snd: "melodia", p: "odliczanie" },
+};
+
+// Zachowuje wszystkie rodzaje z serwera (każda zakładka zmienia tylko swój)
 function normAlerts(d) {
   d = d && typeof d === "object" ? d : {};
-  const x = (d.types && d.types.proba) || {};
-  return {
-    vol: Number.isFinite(d.vol) ? d.vol : 50,
-    dur: Number.isFinite(d.dur) ? d.dur : 10,
-    types: { proba: {
-      c: Array.isArray(x.c) && x.c.length === 2 ? x.c.slice() : ALERT_TEST.c.slice(),
-      snd: typeof x.snd === "string" ? x.snd : ALERT_TEST.snd,
-      p: typeof x.p === "string" ? x.p : ALERT_TEST.p,
-    } },
-  };
+  const src = d.types && typeof d.types === "object" ? d.types : {};
+  const types = {};
+  for (const id of new Set([...Object.keys(ALERT_DEFAULTS), ...Object.keys(src)])) {
+    const x = src[id] || {}, def = ALERT_DEFAULTS[id] || ALERT_DEFAULTS.proba;
+    types[id] = {
+      c: Array.isArray(x.c) && x.c.length === 2 ? x.c.slice() : def.c.slice(),
+      snd: typeof x.snd === "string" ? x.snd : def.snd,
+      p: typeof x.p === "string" ? x.p : def.p,
+    };
+  }
+  return { vol: Number.isFinite(d.vol) ? d.vol : 50, dur: Number.isFinite(d.dur) ? d.dur : 10, types };
+}
+
+function alertType(id) {
+  if (!alertsCfg) alertsCfg = normAlerts(null);
+  if (!alertsCfg.types[id]) alertsCfg.types[id] = normAlerts({ types: { [id]: {} } }).types[id];
+  return alertsCfg.types[id];
+}
+
+// pasek podglądu + dwa kolory (zmiana zapisuje się sama)
+function alertColorsEls(cfg) {
+  const prev = document.createElement("div");
+  prev.className = "al-preview";
+  const paint = () => { prev.style.background = `repeating-linear-gradient(45deg, ${cfg.c[0]} 0 8px, ${cfg.c[1]} 8px 16px)`; };
+  paint();
+  const colors = document.createElement("div");
+  colors.className = "al-colors";
+  cfg.c.forEach((c, i) => {
+    const lab = document.createElement("label");
+    lab.className = "al-color";
+    lab.textContent = `Kolor ${i + 1} `;
+    const inp = document.createElement("input");
+    inp.type = "color";
+    inp.value = c;
+    inp.addEventListener("input", () => { cfg.c[i] = inp.value; paint(); saveAlerts(); });
+    lab.appendChild(inp);
+    colors.appendChild(lab);
+  });
+  return [prev, colors];
+}
+
+function alertSelect(label, opts, val, onChange) {
+  const lab = document.createElement("label");
+  lab.className = "slider-row";
+  const sp = document.createElement("span");
+  sp.className = "row-desc";
+  sp.textContent = label;
+  const sel = document.createElement("select");
+  sel.className = "text-in";
+  for (const [v, n] of opts) {
+    const o = document.createElement("option");
+    o.value = v; o.textContent = n;
+    if (v === val) o.selected = true;
+    sel.appendChild(o);
+  }
+  sel.addEventListener("change", () => { onChange(sel.value); saveAlerts(); });
+  lab.append(sp, sel);
+  return lab;
+}
+
+// wyślij alert na bieżący ekran, najpierw aktualne ustawienia (ta sama kolejka na serwerze)
+function sendTestAlert(obj) {
+  clearTimeout(alertsTimer);
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  state.client.publish("pm/shared/alerts", JSON.stringify(alertsCfg), { qos: 1, retain: true });
+  sendCmd(Object.assign({ cmd: "alert" }, obj), "Alert wysłany ✓");
 }
 
 function saveAlerts() {
@@ -609,7 +673,7 @@ function renderAlerts() {
   $("al-vol").value = a.vol; $("al-vol-val").textContent = a.vol ? `${a.vol} %` : "wyciszone";
   $("al-dur").value = a.dur; $("al-dur-val").textContent = `${a.dur} s`;
   renderAlertsPending();
-  const cfg = a.types.proba;
+  const cfg = alertType("proba");
   const box = $("al-types");
   box.innerHTML = "";
   const card = document.createElement("div");
@@ -621,55 +685,17 @@ function renderAlerts() {
   txt.placeholder = "Napis na ekranie";
   txt.value = localStorage.getItem("pm_alert_text") || ALERT_TEST.text;
   txt.addEventListener("input", () => localStorage.setItem("pm_alert_text", txt.value));
-  const prev = document.createElement("div");
-  prev.className = "al-preview";
-  const paint = () => { prev.style.background = `repeating-linear-gradient(45deg, ${cfg.c[0]} 0 8px, ${cfg.c[1]} 8px 16px)`; };
-  paint();
-  const colors = document.createElement("div");
-  colors.className = "al-colors";
-  cfg.c.forEach((c, i) => {
-    const lab = document.createElement("label");
-    lab.className = "al-color";
-    lab.textContent = `Kolor ${i + 1} `;
-    const inp = document.createElement("input");
-    inp.type = "color";
-    inp.value = c;
-    inp.addEventListener("input", () => { cfg.c[i] = inp.value; paint(); saveAlerts(); });
-    lab.appendChild(inp);
-    colors.appendChild(lab);
-  });
-  const mkSelect = (label, opts, val, onChange) => {
-    const lab = document.createElement("label");
-    lab.className = "slider-row";
-    const sp = document.createElement("span");
-    sp.className = "row-desc";
-    sp.textContent = label;
-    const sel = document.createElement("select");
-    sel.className = "text-in";
-    for (const [v, n] of opts) {
-      const o = document.createElement("option");
-      o.value = v; o.textContent = n;
-      if (v === val) o.selected = true;
-      sel.appendChild(o);
-    }
-    sel.addEventListener("change", () => { onChange(sel.value); saveAlerts(); });
-    lab.append(sp, sel);
-    return lab;
-  };
-  const snd = mkSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; });
-  const pul = mkSelect("Po przytrzymaniu przycisku otwórz", ALERT_PULPITS, cfg.p, (v) => { cfg.p = v; });
+  const [prev, colors] = alertColorsEls(cfg);
+  const snd = alertSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; });
+  const pul = alertSelect("Po przytrzymaniu przycisku otwórz", ALERT_PULPITS, cfg.p, (v) => { cfg.p = v; });
   const send = document.createElement("button");
   send.className = "primary";
   send.type = "button";
   send.textContent = "Wyślij na ten ekran";
   send.addEventListener("click", () => {
-    clearTimeout(alertsTimer);
-    if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
     const text = txt.value.trim();
     if (!text) { toast("Wpisz napis"); return; }
-    // najpierw aktualne ustawienia (kolory, dźwięk), potem alert - ta sama kolejka na serwerze
-    state.client.publish("pm/shared/alerts", JSON.stringify(alertsCfg), { qos: 1, retain: true });
-    sendCmd({ cmd: "alert", type: "proba", text, pulpit: cfg.p }, "Alert wysłany ✓");
+    sendTestAlert({ type: "proba", text, pulpit: cfg.p });
   });
   card.append(txt, prev, colors, snd, pul, send);
   box.appendChild(card);
@@ -838,7 +864,27 @@ function cdObj(extra) {
   return Object.assign({ t: c.t || 0, hms: c.hms !== false, title: c.title || "", al: cdAlertsNow() }, extra);
 }
 
+// kolory i dźwięk alertów odliczania (rodzaj "odliczanie" we wspólnej konfiguracji alertów)
+function renderCdAlertStyle() {
+  const box = $("cd-alert-style");
+  if (box.contains(document.activeElement)) return;  // nie przerywaj wyboru koloru
+  const cfg = alertType("odliczanie");
+  box.innerHTML = "";
+  const [prev, colors] = alertColorsEls(cfg);
+  const snd = alertSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; });
+  const test = document.createElement("button");
+  test.className = "file-btn";
+  test.type = "button";
+  test.textContent = "Wyślij próbny alert na ten ekran";
+  test.addEventListener("click", () => {
+    const t = (state.countdown && state.countdown.title) || "";
+    sendTestAlert({ type: "odliczanie", text: t ? `Za godzinę: ${t}` : "Za godzinę koniec odliczania", pulpit: "odliczanie" });
+  });
+  box.append(prev, colors, snd, test);
+}
+
 function renderCdAlerts() {
+  renderCdAlertStyle();
   const box = $("cd-alerts");
   const on = cdAlertsNow();
   box.innerHTML = "";
