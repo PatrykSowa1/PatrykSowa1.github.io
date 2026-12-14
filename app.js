@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.21";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.22";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -824,8 +824,54 @@ function closePulpit() {
 
 function pad2(n) { return String(n).padStart(2, "0"); }
 
+// minuty przed końcem (0 = po zakończeniu); ekran zna dokładnie te wartości
+const CD_ALERTS = [[0, "Po zakończeniu odliczania"], [15, "15 minut przed końcem"], [30, "30 minut przed końcem"],
+  [60, "Godzinę przed końcem"], [1440, "Dzień przed końcem"], [10080, "Tydzień przed końcem"]];
+
+function cdAlertsNow() {
+  const c = state.countdown || {};
+  return Array.isArray(c.al) ? c.al.filter((m) => CD_ALERTS.some(([v]) => v === m)) : [];
+}
+
+function cdObj(extra) {
+  const c = state.countdown || {};
+  return Object.assign({ t: c.t || 0, hms: c.hms !== false, title: c.title || "", al: cdAlertsNow() }, extra);
+}
+
+function renderCdAlerts() {
+  const box = $("cd-alerts");
+  const on = cdAlertsNow();
+  box.innerHTML = "";
+  for (const [m, name] of CD_ALERTS) {
+    const lab = document.createElement("label");
+    lab.className = "row-toggle";
+    const txt = document.createElement("span");
+    const nm = document.createElement("span");
+    nm.className = "row-name";
+    nm.textContent = name;
+    txt.appendChild(nm);
+    const sw = document.createElement("span");
+    sw.className = "switch";
+    const inp = document.createElement("input");
+    inp.type = "checkbox";
+    inp.checked = on.includes(m);
+    const sl = document.createElement("span");
+    sl.className = "slider";
+    sw.append(inp, sl);
+    lab.append(txt, sw);
+    inp.addEventListener("change", () => {
+      const al = cdAlertsNow().filter((x) => x !== m);
+      if (inp.checked) al.push(m);
+      al.sort((a, b) => a - b);
+      sendCountdown(cdObj({ al }), inp.checked ? "Alert włączony ✓" : "Alert wyłączony");
+    });
+    box.appendChild(lab);
+  }
+}
+
 function fillOdliczanie() {
   const c = state.countdown || {};
+  renderCdAlerts();
   $("cd-hms").checked = c.hms !== false;
   if (document.activeElement !== $("cd-title")) $("cd-title").value = c.title || "";
   if (c.t) {
@@ -856,15 +902,15 @@ function setupOdliczanie() {
     if (!v) { toast("Wybierz datę i godzinę"); return; }
     const t = Math.floor(new Date(v).getTime() / 1000);  // czas lokalny telefonu -> sekundy UTC
     if (!t) { toast("Nieprawidłowa data"); return; }
-    sendCountdown({ t, hms: $("cd-hms").checked, title: $("cd-title").value.trim() }, "Odliczanie zapisane ✓");
+    sendCountdown(cdObj({ t, hms: $("cd-hms").checked, title: $("cd-title").value.trim() }), "Odliczanie zapisane ✓");
   });
   $("cd-hms").addEventListener("change", () => {
     const c = state.countdown || {};
-    if (c.t) sendCountdown({ t: c.t, hms: $("cd-hms").checked, title: c.title || "" }, $("cd-hms").checked ? "Minuty i sekundy włączone ✓" : "Tylko dni i godziny ✓");
+    if (c.t) sendCountdown(cdObj({ hms: $("cd-hms").checked }), $("cd-hms").checked ? "Minuty i sekundy włączone ✓" : "Tylko dni i godziny ✓");
   });
   $("btn-cd-clear").addEventListener("click", () => {
     if (!confirm("Usunąć odliczanie ze wszystkich ekranów?")) return;
-    sendCountdown({ t: 0, hms: $("cd-hms").checked }, "Odliczanie usunięte");
+    sendCountdown(cdObj({ t: 0, title: "" }), "Odliczanie usunięte");
   });
 }
 
