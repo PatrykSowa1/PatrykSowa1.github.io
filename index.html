@@ -176,6 +176,33 @@
     </main>
   </section>
 
+  <!-- Alerty -->
+  <section id="view-alerts" class="view hidden">
+    <header class="bar">
+      <button id="btn-alerts-back" class="icon-btn" aria-label="Wróć">
+        <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
+      </button>
+      <div class="title"><h1>Alerty</h1><p class="sub">Wspólne dla wszystkich ekranów</p></div>
+      <span class="icon-btn spacer"></span>
+    </header>
+    <main class="content">
+      <div class="card stack">
+        <label class="slider-row">
+          <span class="slider-head"><span>Głośność dźwięku</span><span id="al-vol-val"></span></span>
+          <input type="range" id="al-vol" min="0" max="100" step="5">
+        </label>
+        <label class="slider-row">
+          <span class="slider-head"><span>Czas ramki z tekstem (wszystkie alerty)</span><span id="al-dur-val"></span></span>
+          <input type="range" id="al-dur" min="3" max="30" step="1">
+        </label>
+        <p class="row-desc">Po alercie nad przyciskiem świeci pasek w kolorach alertu. Przytrzymaj ten przycisk (1 s), żeby otworzyć alert – wtedy pasek znika. Pierwszy alert jest nad prawym przyciskiem, następny nad lewym. W nocy przy zegarze i przy wyłączonym ekranie alert jest cichy – pojawia się tylko pasek.</p>
+        <p class="row-desc" id="al-pending"></p>
+      </div>
+      <h2>Rodzaje alertów</h2>
+      <div id="al-types" class="stack"></div>
+    </main>
+  </section>
+
   <!-- Harmonogram jasności -->
   <section id="view-schedule" class="view hidden">
     <header class="bar">
@@ -234,6 +261,19 @@
             <div class="item-text">
               <div class="item-name">Harmonogram</div>
               <div class="item-desc" id="schedule-summary">Jasność o różnych porach dnia</div>
+            </div>
+            <span class="chev">›</span>
+          </div>
+        </li>
+      </ul>
+
+      <h2>Powiadomienia</h2>
+      <ul class="list">
+        <li class="item" id="btn-alerts">
+          <div class="item-body tap">
+            <div class="item-text">
+              <div class="item-name">Alerty</div>
+              <div class="item-desc">Dźwięk, kolory ramki i czas wyświetlania</div>
             </div>
             <span class="chev">›</span>
           </div>
