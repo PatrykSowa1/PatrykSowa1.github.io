@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.30";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.31";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -12,12 +12,12 @@ const DEVICE_KEY = "pm_device";
 
 // Pulpity, które umie pokazać ekran (identyfikatory zgodne z programem płytki)
 const PULPITS = {
-  zegar:   { name: "Zegar i wiadomość", desc: "Główny pulpit: godzina, data, wiadomość" },
-  wynik:   { name: "Wynik meczu",       desc: "Herby i wynik ostatniego meczu" },
-  zdjecie: { name: "Zdjęcie",           desc: "Ostatnie wysłane zdjęcie" },
-  qr:      { name: "Kod QR",            desc: "Zeskanuj telefonem, żeby otworzyć tę aplikację" },
-  odliczanie: { name: "Odliczanie",     desc: "Ile dni, godzin, minut i sekund do wybranej daty" },
-  pogoda:  { name: "Pogoda",            desc: "Teraz, dziś i jutro – przyciski w bok zmieniają stronę" },
+  zegar:   { name: "Zegar i wiadomość", desc: "Godzina, data i wiadomość" },
+  wynik:   { name: "Wynik meczu",       desc: "Wyniki ulubionych drużyn" },
+  zdjecie: { name: "Zdjęcie",           desc: "Wysłane zdjęcie" },
+  qr:      { name: "Kod QR",            desc: "Połączenie nowego telefonu" },
+  odliczanie: { name: "Odliczanie",     desc: "Czas do wybranej daty" },
+  pogoda:  { name: "Pogoda",            desc: "Teraz, dziś i jutro" },
 };
 const DEFAULT_ORDER = ["zegar", "wynik", "zdjecie", "qr", "pogoda", "odliczanie"];
 
@@ -438,7 +438,6 @@ function renderDevices() {
 function renderWifi() {
   const ul = $("wifi-list");
   const d = state.device ? state.devices[state.device] : null;
-  $("wifi-for").textContent = state.device ? `Zapamiętane sieci: ${deviceName(state.device)}` : "Wybierz ekran powyżej";
   ul.innerHTML = "";
   if (!d) return;
   if (!Array.isArray(d.wifi_list)) {
@@ -473,7 +472,7 @@ function renderWifi() {
   if (d.wifi_list.length >= 5) {
     const li = document.createElement("li");
     li.className = "row-desc";
-    li.textContent = "Lista pełna – nowa sieć zastąpi najdawniej używaną.";
+    li.textContent = "Lista pełna (5) – nowa zastąpi najstarszą.";
     ul.appendChild(li);
   }
 }
@@ -650,9 +649,9 @@ function openSchedule() {
 // Na razie tylko alert próbny; rodzaje alertów (mecz itd.) dojdą w ich zakładkach.
 // Ustawienia próbnego to typ "proba" we wspólnej konfiguracji (ekran bierze z niej kolory i dźwięk).
 const ALERT_TEST = { c: ["#ff0000", "#0040ff"], snd: "gwizdek", p: "", text: "Start meczu Polska - Japonia" };
-const ALERT_SOUNDS = [["gwizdek", "Gwizdek sędziego"], ["dzwonek", "Dzwonek"], ["pip", "Pip"], ["podwojny", "Podwójny pip"],
+const ALERT_SOUNDS = [["gwizdek", "Gwizdek"], ["dzwonek", "Dzwonek"], ["pip", "Pip"], ["podwojny", "Podwójny pip"],
   ["melodia", "Melodia"], ["alarm", "Alarm"], ["brak", "Bez dźwięku"]];
-const ALERT_PULPITS = [["", "Pokaż alert jeszcze raz"], ["zegar", "Zegar"], ["wynik", "Wynik"], ["pogoda", "Pogoda"],
+const ALERT_PULPITS = [["", "Nic"], ["zegar", "Zegar"], ["wynik", "Wynik"], ["pogoda", "Pogoda"],
   ["odliczanie", "Odliczanie"], ["zdjecie", "Zdjęcie"]];
 let alertsCfg = null, alertsOpen = false, alertsTimer = null;
 
@@ -769,9 +768,8 @@ function playAlertSound(name) {
 
 function alertSelect(label, opts, val, onChange) {
   const lab = document.createElement("label");
-  lab.className = "slider-row";
+  lab.className = "field";
   const sp = document.createElement("span");
-  sp.className = "row-desc";
   sp.textContent = label;
   const sel = document.createElement("select");
   sel.className = "text-in";
@@ -826,7 +824,7 @@ function renderAlertsPending() {
   const d = state.devices[state.device] || {};
   const pend = Array.isArray(d.alerts) ? d.alerts : [];
   $("al-pending").textContent = pend.length
-    ? `Nieotwarte na ekranie ${deviceName(state.device)}: ` + pend.map((x) => `${x.text || x.type} (pasek ${x.side})`).join(", ")
+    ? "Na paskach: " + pend.map((x) => x.text || x.type).join(", ")
     : "";
 }
 
@@ -845,16 +843,16 @@ function renderAlerts() {
   txt.className = "text-in";
   txt.type = "text";
   txt.maxLength = 90;
-  txt.placeholder = "Napis na ekranie";
+  txt.placeholder = "Napis";
   txt.value = localStorage.getItem("pm_alert_text") || ALERT_TEST.text;
   txt.addEventListener("input", () => localStorage.setItem("pm_alert_text", txt.value));
   const [prev, colors] = alertColorsEls(cfg);
   const snd = alertSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; });
-  const pul = alertSelect("Po przytrzymaniu przycisku otwórz", ALERT_PULPITS, cfg.p, (v) => { cfg.p = v; });
+  const pul = alertSelect("Potem pokaż", ALERT_PULPITS, cfg.p, (v) => { cfg.p = v; });
   const send = document.createElement("button");
   send.className = "primary";
   send.type = "button";
-  send.textContent = "Wyślij na ten ekran";
+  send.textContent = "Wyślij próbny alert";
   send.addEventListener("click", () => {
     const text = txt.value.trim();
     if (!text) { toast("Wpisz napis"); return; }
@@ -1115,7 +1113,7 @@ function renderFavAlertStyle() {
   const test = document.createElement("button");
   test.className = "file-btn";
   test.type = "button";
-  test.textContent = "Wyślij próbny alert na ten ekran";
+  test.textContent = "Wyślij próbny alert";
   test.addEventListener("click", () => {
     const f = favCfg().teams[0];
     sendTestAlert({ type: "mecz", text: `GOL! ${f ? f.n : "Polska"} 1:0`, pulpit: f ? `wynik:${f.id}` : "wynik" });
@@ -1127,7 +1125,7 @@ function renderFavAlerts() {
   const box = $("fav-alerts");
   const cfg = favCfg();
   box.innerHTML = "";
-  for (const [k, name] of [["start", "Start meczu"], ["goal", "Gol (każdej z drużyn)"], ["end", "Koniec meczu"]]) {
+  for (const [k, name] of [["start", "Start meczu"], ["goal", "Gol"], ["end", "Koniec meczu"]]) {
     const lab = document.createElement("label");
     lab.className = "row-toggle";
     const txt = document.createElement("span");
@@ -1154,7 +1152,6 @@ function renderFavAlerts() {
 }
 
 async function fillWynik() {
-  $("fav-for").textContent = state.device ? `Drużyny na ekranie: ${deviceName(state.device)}` : "Wybierz ekran w ustawieniach";
   renderFavList();
   renderFavAlerts();
   renderFavAlertStyle();
@@ -1190,8 +1187,8 @@ function setupWynik() {
 function pad2(n) { return String(n).padStart(2, "0"); }
 
 // minuty przed końcem (0 = po zakończeniu); ekran zna dokładnie te wartości
-const CD_ALERTS = [[0, "Po zakończeniu odliczania"], [15, "15 minut przed końcem"], [30, "30 minut przed końcem"],
-  [60, "Godzinę przed końcem"], [1440, "Dzień przed końcem"], [10080, "Tydzień przed końcem"]];
+const CD_ALERTS = [[0, "Na koniec"], [15, "15 minut przed"], [30, "30 minut przed"],
+  [60, "Godzinę przed"], [1440, "Dzień przed"], [10080, "Tydzień przed"]];
 
 function cdAlertsNow() {
   const c = state.countdown || {};
@@ -1214,7 +1211,7 @@ function renderCdAlertStyle() {
   const test = document.createElement("button");
   test.className = "file-btn";
   test.type = "button";
-  test.textContent = "Wyślij próbny alert na ten ekran";
+  test.textContent = "Wyślij próbny alert";
   test.addEventListener("click", () => {
     const t = (state.countdown && state.countdown.title) || "";
     sendTestAlert({ type: "odliczanie", text: t ? `Za godzinę: ${t}` : "Za godzinę koniec odliczania", pulpit: "odliczanie" });
@@ -1268,7 +1265,7 @@ function fillOdliczanie() {
       : `${c.title ? c.title + " – " : ""}${d.toLocaleString("pl-PL", { dateStyle: "long", timeStyle: "short" })} – już minęło`;
   } else {
     $("cd-date").value = "";
-    $("cd-info").textContent = "Nie ustawiono daty.";
+    $("cd-info").textContent = "";
   }
 }
 
@@ -1570,13 +1567,13 @@ async function checkAppVersion() {
 // Komenda {"cmd":"msg",...} na pm/dev/<ekran>/cmd (format w alerts.c). Ekran po zamknięciu / odpowiedzi
 // publikuje pm/dev/<ekran>/event i - gdy włączone - sam wysyła powiadomienie na ten telefon (Web Push).
 const VAPID_PUB = "BMvVsXOB_qJj7v0euGYEAndY_RGTSM0f2JbtVU2FmXV4KXvo50sTJGmOTk7YvqdbeHmCeVU9k2xUelXIVlG3wAA";
-const SEND_DUR = [[10, "10 sekund"], [30, "30 sekund"], [60, "1 minuta"], [300, "5 minut"], [900, "15 minut"],
-  [3600, "1 godzina"], [0, "Do zamknięcia (bez końca)"]];
-const SEND_REP = [[0, "Nie powtarzaj"], [30, "Co 30 sekund"], [60, "Co minutę"], [120, "Co 2 minuty"], [300, "Co 5 minut"],
-  [600, "Co 10 minut"], [900, "Co 15 minut"], [1800, "Co 30 minut"], [3600, "Co godzinę"]];
-const SEND_ACT = [["nic", "Nic – zamknij"], ["tekst", "Pokaż napis"], ["znowu", "Zapytaj jeszcze raz"]];
-const SEND_AGAIN = [[0, "Zapytaj od razu"], [5, "Zapytaj za 5 minut"], [15, "Zapytaj za 15 minut"], [30, "Zapytaj za 30 minut"],
-  [60, "Zapytaj za godzinę"], [180, "Zapytaj za 3 godziny"]];
+const SEND_DUR = [[10, "10 s"], [30, "30 s"], [60, "1 min"], [300, "5 min"], [900, "15 min"],
+  [3600, "1 godz."], [0, "Do zamknięcia"]];
+const SEND_REP = [[0, "Nie"], [30, "Co 30 s"], [60, "Co 1 min"], [120, "Co 2 min"], [300, "Co 5 min"],
+  [600, "Co 10 min"], [900, "Co 15 min"], [1800, "Co 30 min"], [3600, "Co godzinę"]];
+const SEND_ACT = [["nic", "Zamknij"], ["tekst", "Pokaż napis"], ["znowu", "Zapytaj ponownie"]];
+const SEND_AGAIN = [[0, "Od razu"], [5, "Za 5 minut"], [15, "Za 15 minut"], [30, "Za 30 minut"],
+  [60, "Za godzinę"], [180, "Za 3 godziny"]];
 const SEND_KEY = "pm_send", SEND_LOG_KEY = "pm_send_log";
 let sendCfg = null, sendOpen = false;
 
@@ -1620,7 +1617,7 @@ function renderSendKind() {
   $("sd-kind-msg").classList.toggle("on", !q);
   $("sd-kind-q").classList.toggle("on", q);
   $("sd-q-box").classList.toggle("hidden", !q);
-  $("sd-notify-name").textContent = q ? "Powiadom mnie o odpowiedzi" : "Powiadom mnie, gdy zamknie";
+  $("sd-notify-name").textContent = q ? "Powiadom o odpowiedzi" : "Powiadom, gdy zamknie";
   for (const k of ["yes", "no"]) {
     $(`sd-${k}-t`).classList.toggle("hidden", sendCfg[k].a !== "tekst");
     $(`sd-${k}-m`).classList.toggle("hidden", sendCfg[k].a !== "znowu");
@@ -1649,7 +1646,7 @@ function renderSendActive() {
     row.append(sp, b);
     box.appendChild(row);
   }
-  if (!box.children.length) box.innerHTML = '<p class="note">Brak otwartych wiadomości.</p>';
+  $("sd-active-wrap").classList.toggle("hidden", !box.children.length);
 }
 
 function sendLog() { try { return JSON.parse(localStorage.getItem(SEND_LOG_KEY) || "[]"); } catch (e) { return []; } }
@@ -1663,7 +1660,8 @@ function renderSendLog() {
   const box = $("sd-log");
   box.innerHTML = "";
   const l = sendLog();
-  if (!l.length) { box.innerHTML = '<p class="row-desc">Jeszcze nic nie wysłano.</p>'; return; }
+  $("sd-log-wrap").classList.toggle("hidden", !l.length);
+  if (!l.length) return;
   for (const e of l) {
     const d = new Date(e.t);
     const row = document.createElement("div");
