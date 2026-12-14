@@ -257,3 +257,9 @@ select.text-in { -webkit-appearance: none; appearance: none; }
 .al-sound-row { display: flex; gap: 8px; align-items: stretch; }
 .al-sound-row select { flex: 1; min-width: 0; }
 .al-play { width: 56px; flex: none; padding: 0; font-size: 18px; }
+
+/* ulubione drużyny */
+.fav-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.fav-logo { width: 32px; height: 32px; object-fit: contain; flex: none; }
+.fav-name { flex: 1; min-width: 0; }
+.fav-btn { width: 44px; flex: none; padding: 6px 0; }
