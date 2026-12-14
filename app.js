@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.3.1";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.3.2";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -41,6 +41,7 @@ const $ = (id) => document.getElementById(id);
 const state = {
   themeBy: {},  // id ekranu -> kolor motywu aplikacji
   teamsBy: {},  // id ekranu -> {teams, al}
+  ytBy: {},     // id ekranu -> {on, v, l, ch, n} (alerty YouTube)
   client: null,
   connected: false,
   device: null,
@@ -166,6 +167,7 @@ function connect(acc) {
     client.subscribe("pm/shared/countdown", { qos: 1 });
     client.subscribe("pm/shared/alerts", { qos: 1 });
     client.subscribe("pm/dev/+/teams", { qos: 1 });
+    client.subscribe("pm/dev/+/yt", { qos: 1 });
     client.subscribe("pm/dev/+/theme", { qos: 1 });
     client.subscribe("pm/dev/+/event", { qos: 1 });
     client.subscribe("pm/dev/+/timeline", { qos: 1 });
@@ -183,7 +185,7 @@ function connect(acc) {
 
     if (topic === "pm/shared/alerts") {
       alertsCfg = normAlerts(data);
-      if (alertsOpen) renderAlerts();
+      if (alertsOpen) { renderAlerts(); renderYt(); }
       if (state.openId === "odliczanie") renderCdAlertStyle();
       if (state.openId === "wynik") renderFavAlertStyle();
       return;
@@ -200,6 +202,11 @@ function connect(acc) {
         renderTheme();
         renderDevices();
       }
+      return;
+    }
+    if (what === "yt") {  // alerty YouTube - osobne dla każdego ekranu
+      state.ytBy[id] = data && typeof data === "object" ? data : {};
+      if (alertsOpen && id === state.device) renderYt();
       return;
     }
     if (what === "teams") {  // ulubione drużyny - osobne dla każdego ekranu
@@ -657,6 +664,7 @@ const ALERT_DEFAULTS = {
   proba: { c: ALERT_TEST.c, snd: ALERT_TEST.snd, p: ALERT_TEST.p },
   odliczanie: { c: ["#ffd000", "#a040ff"], snd: "melodia", p: "odliczanie" },
   mecz: { c: ["#ff0000", "#0040ff"], snd: "gwizdek", p: "wynik" },
+  youtube: { c: ["#ff0000", "#ffffff"], snd: "dzwonek", p: "", dur: 30 },
 };
 
 // Zachowuje wszystkie rodzaje z serwera (każda zakładka zmienia tylko swój)
@@ -671,6 +679,8 @@ function normAlerts(d) {
       snd: typeof x.snd === "string" ? x.snd : def.snd,
       p: typeof x.p === "string" ? x.p : def.p,
     };
+    if (Number.isFinite(x.dur)) types[id].dur = x.dur;  // własny czas napisu (0 = do zamknięcia)
+    else if (def.dur !== undefined) types[id].dur = def.dur;
   }
   return { vol: Number.isFinite(d.vol) ? d.vol : 50, dur: Number.isFinite(d.dur) ? d.dur : 10, types };
 }
@@ -859,9 +869,82 @@ function renderAlerts() {
   box.appendChild(card);
 }
 
+// ---------- alerty YouTube (kanał Tivolt) ----------
+// Włączenie i rodzaje (filmy / na żywo): osobno dla ekranu, pm/dev/<id>/yt (retained).
+// Kolory, dźwięk i czas napisu: rodzaj "youtube" we wspólnej konfiguracji alertów.
+const YT_CH = { ch: "UCv2IxyoJetx3b3nPbHJbx3g", n: "Tivolt" };
+const YT_DUR = [[10, "10 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [0, "Do zamknięcia"]];
+
+function ytCfg(dev) {
+  return Object.assign({ on: false, v: true, l: true }, state.ytBy[dev] || {}, YT_CH);
+}
+
+function sendYt(dev, cfg) {
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); renderYt(); return; }
+  state.ytBy[dev] = cfg;
+  state.client.publish(`pm/dev/${dev}/yt`, JSON.stringify(cfg), { qos: 1, retain: true }, (err) => toast(err ? "Nie udało się zapisać" : "Zapisano ✓"));
+  renderYt();
+}
+
+function toggleRow(name, checked, onChange) {
+  const lab = document.createElement("label");
+  lab.className = "row-toggle";
+  const txt = document.createElement("span");
+  const nm = document.createElement("span");
+  nm.className = "row-name";
+  nm.textContent = name;
+  txt.appendChild(nm);
+  const sw = document.createElement("span");
+  sw.className = "switch";
+  const inp = document.createElement("input");
+  inp.type = "checkbox";
+  inp.checked = checked;
+  const sl = document.createElement("span");
+  sl.className = "slider";
+  sw.append(inp, sl);
+  lab.append(txt, sw);
+  inp.addEventListener("change", () => onChange(inp.checked));
+  return lab;
+}
+
+function renderYt() {
+  const box = $("yt-box");
+  if (!box || box.contains(document.activeElement)) return;  // nie przerywaj wyboru koloru
+  box.innerHTML = "";
+  const dev = state.device;
+  if (!dev) { box.innerHTML = '<p class="note">Wybierz ekran w ustawieniach.</p>'; return; }
+  const c = ytCfg(dev);
+  const card = document.createElement("div");
+  card.className = "card stack";
+  card.appendChild(toggleRow(deviceName(dev), c.on, (on) => sendYt(dev, Object.assign(ytCfg(dev), { on }))));
+  for (const [k, name] of [["v", "Nowe filmy"], ["l", "Transmisje na żywo"]]) {
+    const row = toggleRow(name, c[k], (v) => sendYt(dev, Object.assign(ytCfg(dev), { [k]: v })));
+    if (!c.on) row.style.opacity = ".45";
+    card.appendChild(row);
+  }
+  const look = document.createElement("div");
+  look.className = "card stack";
+  const cfg = alertType("youtube");
+  const [prev, colors] = alertColorsEls(cfg);
+  const snd = alertSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; });
+  const dur = alertSelect("Czas napisu", YT_DUR, Number.isFinite(cfg.dur) ? cfg.dur : 30, (v) => { cfg.dur = +v; });
+  const test = document.createElement("button");
+  test.className = "file-btn";
+  test.type = "button";
+  test.textContent = "Wyślij próbny alert";
+  test.addEventListener("click", () => sendTestAlert({ type: "youtube", text: `${YT_CH.n} wrzucił nowy film\nPrzykładowy tytuł filmu` }));
+  look.append(prev, colors, snd, dur, test);
+  const tag = document.createElement("p");
+  tag.className = "hint";
+  tag.style.margin = "4px 6px -4px";
+  tag.innerHTML = 'Wygląd <span class="tag" style="font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(var(--accent-rgb),.14);color:var(--accent)">oba ekrany</span>';
+  box.append(card, tag, look);
+}
+
 function openAlerts() {
   alertsOpen = true;
   renderAlerts();
+  renderYt();
   history.pushState({ alerts: true }, "");
   show("view-alerts");
 }
