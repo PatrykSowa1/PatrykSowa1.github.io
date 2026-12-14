@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.29";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.30";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -154,6 +154,7 @@ function connect(acc) {
     client.subscribe("pm/shared/alerts", { qos: 1 });
     client.subscribe("pm/dev/+/teams", { qos: 1 });
     client.subscribe("pm/dev/+/theme", { qos: 1 });
+    client.subscribe("pm/dev/+/event", { qos: 1 });
     client.subscribe("pm/dev/+/timeline", { qos: 1 });
     if (state.device) client.subscribe(`pm/dev/${state.device}/pulpits`, { qos: 1 });
     renderConn();
@@ -172,6 +173,10 @@ function connect(acc) {
       if (alertsOpen) renderAlerts();
       if (state.openId === "odliczanie") renderCdAlertStyle();
       if (state.openId === "wynik") renderFavAlertStyle();
+      return;
+    }
+    if (what === "event") {
+      onScreenEvent(id, data);
       return;
     }
     if (what === "theme") {  // kolor aplikacji dla tego ekranu (wspólny dla wszystkich telefonów)
@@ -207,6 +212,7 @@ function connect(acc) {
       const prevClock = state.devices[id] && state.devices[id].clock_color;
       state.devices[id] = data;
       if (alertsOpen && id === state.device) renderAlertsPending();
+      if (sendOpen) renderSendActive();
       if (!state.device && data.online) selectDevice(id);  // pierwszy ekran, jaki się zgłosi
       renderDevices();
       renderHeader();
@@ -1527,7 +1533,7 @@ function cmdAll(obj, okText) {
 }
 
 function show(view) {
-  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
+  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-send", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
   window.scrollTo(0, 0);
 }
 
@@ -1557,6 +1563,240 @@ async function checkAppVersion() {
     if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
     location.reload();
   } catch (e) { /* bez internetu - zostaje obecna wersja */ }
+}
+
+
+// ---------- wiadomości i pytania na ekran (ikonka samolotu u góry) ----------
+// Komenda {"cmd":"msg",...} na pm/dev/<ekran>/cmd (format w alerts.c). Ekran po zamknięciu / odpowiedzi
+// publikuje pm/dev/<ekran>/event i - gdy włączone - sam wysyła powiadomienie na ten telefon (Web Push).
+const VAPID_PUB = "BMvVsXOB_qJj7v0euGYEAndY_RGTSM0f2JbtVU2FmXV4KXvo50sTJGmOTk7YvqdbeHmCeVU9k2xUelXIVlG3wAA";
+const SEND_DUR = [[10, "10 sekund"], [30, "30 sekund"], [60, "1 minuta"], [300, "5 minut"], [900, "15 minut"],
+  [3600, "1 godzina"], [0, "Do zamknięcia (bez końca)"]];
+const SEND_REP = [[0, "Nie powtarzaj"], [30, "Co 30 sekund"], [60, "Co minutę"], [120, "Co 2 minuty"], [300, "Co 5 minut"],
+  [600, "Co 10 minut"], [900, "Co 15 minut"], [1800, "Co 30 minut"], [3600, "Co godzinę"]];
+const SEND_ACT = [["nic", "Nic – zamknij"], ["tekst", "Pokaż napis"], ["znowu", "Zapytaj jeszcze raz"]];
+const SEND_AGAIN = [[0, "Zapytaj od razu"], [5, "Zapytaj za 5 minut"], [15, "Zapytaj za 15 minut"], [30, "Zapytaj za 30 minut"],
+  [60, "Zapytaj za godzinę"], [180, "Zapytaj za 3 godziny"]];
+const SEND_KEY = "pm_send", SEND_LOG_KEY = "pm_send_log";
+let sendCfg = null, sendOpen = false;
+
+function sendDefaults() {
+  return { kind: "msg", text: "", tc: "#ffffff", c: ["#ff40a0", "#ffffff"], snd: "dzwonek", dur: 0, rep: 0, notify: false,
+    yes: { a: "tekst", t: "Super!", m: 0 }, no: { a: "znowu", t: "", m: 15 } };
+}
+function loadSendCfg() {
+  try {
+    const d = sendDefaults(), x = JSON.parse(localStorage.getItem(SEND_KEY) || "{}");
+    return Object.assign(d, x, { yes: Object.assign(d.yes, x.yes || {}), no: Object.assign(d.no, x.no || {}) });
+  } catch (e) { return sendDefaults(); }
+}
+function saveSendCfg() { localStorage.setItem(SEND_KEY, JSON.stringify(sendCfg)); }
+
+function fillSelect(sel, opts, val) {
+  sel.innerHTML = "";
+  for (const [v, n] of opts) {
+    const o = document.createElement("option");
+    o.value = String(v); o.textContent = n;
+    if (String(v) === String(val)) o.selected = true;
+    sel.appendChild(o);
+  }
+}
+
+function otherDevice() {
+  const ids = allDeviceIds();
+  return ids.find((i) => i !== state.device) || state.device || ids[0];
+}
+
+function renderSendPreview() {
+  const c = sendCfg;
+  const p = $("sd-preview");
+  p.style.background = `linear-gradient(#000, #000) padding-box, repeating-linear-gradient(45deg, ${c.c[0]} 0 8px, ${c.c[1]} 8px 16px) border-box`;
+  p.style.color = c.tc;
+  $("sd-preview-text").textContent = $("sd-text").value || "Treść";
+}
+
+function renderSendKind() {
+  const q = sendCfg.kind === "q";
+  $("sd-kind-msg").classList.toggle("on", !q);
+  $("sd-kind-q").classList.toggle("on", q);
+  $("sd-q-box").classList.toggle("hidden", !q);
+  $("sd-notify-name").textContent = q ? "Powiadom mnie o odpowiedzi" : "Powiadom mnie, gdy zamknie";
+  for (const k of ["yes", "no"]) {
+    $(`sd-${k}-t`).classList.toggle("hidden", sendCfg[k].a !== "tekst");
+    $(`sd-${k}-m`).classList.toggle("hidden", sendCfg[k].a !== "znowu");
+  }
+}
+
+function renderSendActive() {
+  const box = $("sd-active");
+  box.innerHTML = "";
+  for (const id of allDeviceIds()) {
+    const m = (state.devices[id] || {}).msg;
+    if (!m) continue;
+    const row = document.createElement("div");
+    row.className = "card sd-item";
+    const sp = document.createElement("span");
+    sp.innerHTML = `<span class="row-name"></span><span class="row-desc"></span>`;
+    sp.firstChild.textContent = `${deviceName(id)}: „${m.text}”`;
+    sp.lastChild.textContent = m.q ? (m.wait ? "Pytanie – zapyta jeszcze raz" : "Pytanie – czeka na odpowiedź") : "Wiadomość – nie zamknięta";
+    const b = document.createElement("button");
+    b.className = "danger";
+    b.textContent = "Zamknij";
+    b.addEventListener("click", () => {
+      if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+      state.client.publish(`pm/dev/${id}/cmd`, JSON.stringify({ cmd: "msg_close" }), { qos: 1 }, (err) => toast(err ? "Nie udało się" : "Zamknięto na ekranie ✓"));
+    });
+    row.append(sp, b);
+    box.appendChild(row);
+  }
+  if (!box.children.length) box.innerHTML = '<p class="note">Brak otwartych wiadomości.</p>';
+}
+
+function sendLog() { try { return JSON.parse(localStorage.getItem(SEND_LOG_KEY) || "[]"); } catch (e) { return []; } }
+function addSendLog(e) {
+  const l = sendLog();
+  l.unshift(Object.assign({ t: Date.now() }, e));
+  localStorage.setItem(SEND_LOG_KEY, JSON.stringify(l.slice(0, 15)));
+  if (sendOpen) renderSendLog();
+}
+function renderSendLog() {
+  const box = $("sd-log");
+  box.innerHTML = "";
+  const l = sendLog();
+  if (!l.length) { box.innerHTML = '<p class="row-desc">Jeszcze nic nie wysłano.</p>'; return; }
+  for (const e of l) {
+    const d = new Date(e.t);
+    const row = document.createElement("div");
+    row.className = "sd-log-row";
+    const what = e.ev === "sent" ? (e.q ? "Wysłano pytanie" : "Wysłano wiadomość")
+      : e.ev === "answer" ? `Odpowiedź: ${e.a === "tak" ? "TAK" : "NIE"}`
+      : e.by === "aplikacja" ? "Zamknięto z aplikacji" : "Zamknięto przyciskiem";
+    row.innerHTML = `<span class="row-name"></span><span class="row-desc"></span>`;
+    row.firstChild.textContent = `${what} – „${e.text}”`;
+    if (e.ev === "answer") row.firstChild.className = "row-name " + (e.a === "tak" ? "yes-c" : "no-c");
+    row.lastChild.textContent = `${deviceName(e.dev)} · ${pad2(d.getHours())}:${pad2(d.getMinutes())}, ${d.getDate()}.${pad2(d.getMonth() + 1)}`;
+    box.appendChild(row);
+  }
+}
+
+function renderSend() {
+  const c = sendCfg;
+  fillSelect($("sd-target"), allDeviceIds().map((id) => [id, deviceName(id)]), $("sd-target").value || otherDevice());
+  $("sd-text").value = c.text;
+  $("sd-tc").value = c.tc; $("sd-c1").value = c.c[0]; $("sd-c2").value = c.c[1];
+  fillSelect($("sd-snd"), ALERT_SOUNDS, c.snd);
+  fillSelect($("sd-rep"), SEND_REP, c.rep);
+  fillSelect($("sd-dur"), SEND_DUR, c.dur);
+  for (const k of ["yes", "no"]) {
+    fillSelect($(`sd-${k}-a`), SEND_ACT, c[k].a);
+    $(`sd-${k}-t`).value = c[k].t;
+    fillSelect($(`sd-${k}-m`), SEND_AGAIN, c[k].m);
+  }
+  $("sd-notify").checked = !!c.notify;
+  renderSendKind();
+  renderSendPreview();
+  renderSendActive();
+  renderSendLog();
+}
+
+function b64uToBytes(s) {
+  const b = atob((s + "===".slice((s.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(b, (ch) => ch.charCodeAt(0));
+}
+
+// Zgoda na powiadomienia + "adres" tego telefonu dla ekranu
+async function pushSubscription() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    throw new Error(IS_IOS && !STANDALONE ? "ios" : "nosupport");
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") throw new Error("denied");
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(VAPID_PUB) });
+  const j = sub.toJSON();
+  return { e: j.endpoint, p: j.keys.p256dh, k: j.keys.auth };
+}
+
+function pushErrorText(e) {
+  const m = e && e.message;
+  if (m === "ios") return "Na iPhonie powiadomienia działają tylko w aplikacji otwartej z ikony na ekranie głównym";
+  if (m === "denied") return "Powiadomienia są zablokowane – zezwól na nie w ustawieniach telefonu";
+  if (m === "nosupport") return "Ten telefon / przeglądarka nie obsługuje powiadomień";
+  return "Nie udało się włączyć powiadomień";
+}
+
+async function sendToScreen() {
+  const c = sendCfg;
+  const text = $("sd-text").value.trim();
+  if (!text) { toast("Wpisz treść"); return; }
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  const target = $("sd-target").value;
+  const q = c.kind === "q";
+  const obj = { cmd: "msg", id: Math.random().toString(36).slice(2, 10), tn: deviceName(target), text, tc: c.tc, c: c.c.slice(),
+    snd: c.snd, dur: +c.dur, rep: +c.rep, q };
+  if (q) for (const k of ["yes", "no"]) obj[k] = { a: c[k].a, t: c[k].t, m: +c[k].m };
+  if (c.notify) {
+    try { obj.push = await pushSubscription(); } catch (e) { toast(pushErrorText(e)); }
+  }
+  state.client.publish(`pm/dev/${target}/cmd`, JSON.stringify(obj), { qos: 1 }, (err) => {
+    if (err) { toast("Nie udało się wysłać"); return; }
+    toast(`Wysłano na ${deviceName(target).toLowerCase()} ✓`);
+    addSendLog({ ev: "sent", q, dev: target, text });
+  });
+}
+
+function setupSend() {
+  sendCfg = loadSendCfg();
+  const upd = (fn) => (e) => { fn(e.target.value); saveSendCfg(); renderSendKind(); renderSendPreview(); };
+  $("sd-kind-msg").addEventListener("click", () => { sendCfg.kind = "msg"; saveSendCfg(); renderSendKind(); });
+  $("sd-kind-q").addEventListener("click", () => { sendCfg.kind = "q"; saveSendCfg(); renderSendKind(); });
+  $("sd-text").addEventListener("input", upd((v) => { sendCfg.text = v; }));
+  $("sd-tc").addEventListener("input", upd((v) => { sendCfg.tc = v; }));
+  $("sd-c1").addEventListener("input", upd((v) => { sendCfg.c[0] = v; }));
+  $("sd-c2").addEventListener("input", upd((v) => { sendCfg.c[1] = v; }));
+  $("sd-snd").addEventListener("change", upd((v) => { sendCfg.snd = v; playAlertSound(v); }));
+  $("sd-play").addEventListener("click", (e) => { e.preventDefault(); playAlertSound($("sd-snd").value); });
+  $("sd-rep").addEventListener("change", upd((v) => { sendCfg.rep = +v; }));
+  $("sd-dur").addEventListener("change", upd((v) => { sendCfg.dur = +v; }));
+  for (const k of ["yes", "no"]) {
+    $(`sd-${k}-a`).addEventListener("change", upd((v) => { sendCfg[k].a = v; }));
+    $(`sd-${k}-t`).addEventListener("input", upd((v) => { sendCfg[k].t = v; }));
+    $(`sd-${k}-m`).addEventListener("change", upd((v) => { sendCfg[k].m = +v; }));
+  }
+  $("sd-notify").addEventListener("change", async (e) => {
+    sendCfg.notify = e.target.checked;
+    saveSendCfg();
+    if (!sendCfg.notify) return;
+    try { await pushSubscription(); toast("Powiadomienia włączone ✓"); } catch (err) {
+      toast(pushErrorText(err));
+      sendCfg.notify = false; saveSendCfg(); e.target.checked = false;
+    }
+  });
+  $("sd-send").addEventListener("click", sendToScreen);
+  $("btn-send").addEventListener("click", openSend);
+  $("btn-send-back").addEventListener("click", () => history.back());  // -> popstate -> closeSend
+}
+
+function openSend() {
+  sendOpen = true;
+  $("sd-target").value = "";
+  renderSend();
+  history.pushState({ send: true }, "");
+  show("view-send");
+}
+
+function closeSend() {
+  sendOpen = false;
+  show("view-main");
+}
+
+// zdarzenie z ekranu: zamknięcie wiadomości albo odpowiedź na pytanie
+function onScreenEvent(id, d) {
+  if (!d || (d.ev !== "closed" && d.ev !== "answer")) return;
+  addSendLog({ ev: d.ev, a: d.a, by: d.by, dev: id, text: d.text || "" });
+  if (d.ev === "answer") toast(`${deviceName(id)}: ${d.a === "tak" ? "TAK" : "NIE"} – „${d.text}”`);
+  else if (d.by !== "aplikacja") toast(`${deviceName(id)}: zamknięto „${d.text}”`);
 }
 
 // ---------- start ----------
@@ -1605,6 +1845,7 @@ function init() {
   setupPogoda();
   setupOdliczanie();
   setupWynik();
+  setupSend();
   $("btn-wifi-add").addEventListener("click", () => addWifi(false));
   $("btn-wifi-add-all").addEventListener("click", () => addWifi(true));
   $("btn-photo-delete").addEventListener("click", () => {
@@ -1632,6 +1873,7 @@ function init() {
   // systemowy przycisk/gest "wstecz" wraca z podstron
   window.addEventListener("popstate", () => {
     if (state.openId) closePulpit();
+    else if (sendOpen) closeSend();
     else if (alertsOpen) closeAlerts();
     else if (tl.open) {
       if (tl.dirty && !confirm("Zmiany w harmonogramie nie są zapisane. Wyjść bez zapisywania?")) {
