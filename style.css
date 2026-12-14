@@ -1,11 +1,12 @@
 :root {
-  --bg: #0e1116;
-  --panel: #171b22;
-  --panel-2: #1f2430;
-  --line: #2a3040;
+  --bg: #000000;
+  --panel: #111111;
+  --panel-2: #1b1b1b;
+  --line: #2b2b2b;
   --text: #e8ecf3;
   --muted: #8b93a7;
-  --accent: #4fa8ff;
+  --accent: #4fa8ff;      /* kolor motywu - zmieniany w ustawieniach, osobno dla każdego ekranu */
+  --on-accent: #04121f;   /* tekst na przyciskach w kolorze motywu (ciemny albo jasny) */
   --ok: #3ddc84;
   --off: #6b7385;
   --danger: #ff5c5c;
@@ -31,7 +32,7 @@ html, body {
   position: sticky; top: 0; z-index: 5;
   display: flex; align-items: center; gap: 8px;
   padding: calc(env(safe-area-inset-top) + 10px) 12px 10px 16px;
-  background: rgba(14, 17, 22, 0.92);
+  background: rgba(0, 0, 0, 0.92);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line);
 }
@@ -156,7 +157,7 @@ button.danger:active { background: rgba(255, 92, 92, .12); }
 button.primary, .file-btn {
   width: 100%; min-height: 48px;
   display: grid; place-items: center;
-  background: var(--accent); color: #04121f;
+  background: var(--accent); color: var(--on-accent);
   border: 0; border-radius: 12px;
   font: inherit; font-weight: 700; cursor: pointer;
 }
@@ -263,3 +264,10 @@ select.text-in { -webkit-appearance: none; appearance: none; }
 .fav-logo { width: 32px; height: 32px; object-fit: contain; flex: none; }
 .fav-name { flex: 1; min-width: 0; }
 .fav-btn { width: 44px; flex: none; padding: 6px 0; }
+
+/* motyw */
+.theme-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.theme-sw { width: 40px; height: 40px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
+.theme-sw.sel { border-color: #fff; box-shadow: 0 0 0 2px #000 inset; }
+.theme-custom { width: 40px; height: 40px; border: none; padding: 0; background: none; }
+.device .theme-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; margin-right: 6px; vertical-align: middle; }
