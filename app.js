@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.24";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.25";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -630,39 +630,55 @@ const SOUND_SEQ = {
   gwizdek: [[2800, 180, 28], [0, 120], [2800, 180, 28], [0, 120], [2800, 550, 28]],
   alarm: [[900, 150], [700, 150], [900, 150], [700, 150], [900, 150], [700, 150], [900, 150], [700, 150]],
 };
-let audioCtx = null, audioSrc = null;
+let previewAudio = null, previewUrl = null;
 
+// Tony liczymy tak jak ekran, zapisujemy jako zwykły plik WAV i odtwarzamy elementem <audio>.
+// (Web Audio na iPhonie bywa wyciszony przez system - zwykły odtwarzacz gra jak muzyka.)
 function playAlertSound(name) {
   const seq = SOUND_SEQ[name];
-  if (!seq) return;
+  if (!seq) { if (name === "brak") toast("Bez dźwięku"); return; }
+  const volPct = alertsCfg ? alertsCfg.vol : 50;
+  if (!volPct) { toast("Głośność alertów jest na 0 (Ustawienia → Alerty)"); return; }
   try {
-    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === "suspended") audioCtx.resume();
-    const sr = audioCtx.sampleRate;
-    const total = seq.reduce((n, [, ms]) => n + Math.round(sr * ms / 1000), 0);
-    const buf = audioCtx.createBuffer(1, total, sr);
-    const out = buf.getChannelData(0);
-    const vol = (alertsCfg ? alertsCfg.vol : 50) / 100;
+    const sr = 22050;
+    const total = seq.reduce((n, [, ms]) => n + Math.round(sr * ms / 1000), 0) + Math.round(sr * 0.05);
+    const buf = new ArrayBuffer(44 + total * 2);
+    const v = new DataView(buf);
+    const str = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+    str(0, "RIFF"); v.setUint32(4, 36 + total * 2, true); str(8, "WAVE");
+    str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    str(36, "data"); v.setUint32(40, total * 2, true);
+    const amp = 0.85 * Math.max(volPct, 20) / 100;  // przy bardzo cichym ustawieniu i tak słychać podgląd
     let pos = 0;
     for (const [f, ms, trill, decay] of seq) {
       const n = Math.round(sr * ms / 1000), fade = Math.round(sr * 0.006);
-      for (let i = 0; f && i < n; i++) {
-        const t = i / sr;
-        let env = 1;
-        if (i < fade) env = i / fade;
-        if (n - i < fade) env = (n - i) / fade;
-        if (decay) env *= Math.exp(-4 * i / n);
-        if (trill) env *= 0.55 + 0.45 * Math.sin(2 * Math.PI * trill * t);
-        out[pos + i] = Math.sin(2 * Math.PI * f * t) * env * 0.6 * vol;
+      for (let i = 0; i < n; i++) {
+        let x = 0;
+        if (f) {
+          const t = i / sr;
+          let env = 1;
+          if (i < fade) env = i / fade;
+          if (n - i < fade) env = (n - i) / fade;
+          if (decay) env *= Math.exp(-4 * i / n);
+          if (trill) env *= 0.55 + 0.45 * Math.sin(2 * Math.PI * trill * t);
+          x = Math.sin(2 * Math.PI * f * t) * env * amp;
+        }
+        v.setInt16(44 + (pos + i) * 2, Math.round(x * 32767), true);
       }
       pos += n;
     }
-    if (audioSrc) try { audioSrc.stop(); } catch (e) { /* już skończył */ }
-    audioSrc = audioCtx.createBufferSource();
-    audioSrc.buffer = buf;
-    audioSrc.connect(audioCtx.destination);
-    audioSrc.start();
-  } catch (e) { console.warn("audio", e); }
+    if (previewAudio) previewAudio.pause();
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+    if (!previewAudio) previewAudio = new Audio();
+    previewAudio.src = previewUrl;
+    const pr = previewAudio.play();
+    if (pr && pr.catch) pr.catch((e) => { console.warn("audio", e); toast("Telefon nie pozwolił zagrać dźwięku"); });
+  } catch (e) {
+    console.warn("audio", e);
+    toast("Nie udało się zagrać dźwięku");
+  }
 }
 
 function alertSelect(label, opts, val, onChange) {
