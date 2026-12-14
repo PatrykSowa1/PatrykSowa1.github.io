@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.19";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.20";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -149,6 +149,7 @@ function connect(acc) {
     client.subscribe("pm/dev/+/status", { qos: 1 });
     client.subscribe("pm/shared/text", { qos: 1 });
     client.subscribe("pm/shared/countdown", { qos: 1 });
+    client.subscribe("pm/shared/alerts", { qos: 1 });
     client.subscribe("pm/dev/+/timeline", { qos: 1 });
     if (state.device) client.subscribe(`pm/dev/${state.device}/pulpits`, { qos: 1 });
     renderConn();
@@ -162,6 +163,11 @@ function connect(acc) {
     let data;
     try { data = JSON.parse(new TextDecoder().decode(payload)); } catch (e) { return; }
 
+    if (topic === "pm/shared/alerts") {
+      alertsCfg = normAlerts(data);
+      if (alertsOpen) renderAlerts();
+      return;
+    }
     if (topic === "pm/shared/countdown") {
       state.countdown = data;
       if (state.openId === "odliczanie") fillOdliczanie();
@@ -179,6 +185,7 @@ function connect(acc) {
     } else if (what === "status") {
       const prevClock = state.devices[id] && state.devices[id].clock_color;
       state.devices[id] = data;
+      if (alertsOpen && id === state.device) renderAlertsPending();
       if (!state.device && data.online) selectDevice(id);  // pierwszy ekran, jaki się zgłosi
       renderDevices();
       renderHeader();
@@ -551,6 +558,133 @@ function openSchedule() {
   loadSchedule();
   history.pushState({ schedule: true }, "");
   show("view-schedule");
+}
+
+// ---------- alerty (wspólne: pm/shared/alerts, retained) ----------
+const ALERT_TYPES = [
+  { id: "mecz", name: "Mecz", sample: "Start meczu Polska - Japonia", c: ["#ff0000", "#0040ff"], snd: "gwizdek", p: "wynik" },
+  { id: "wiadomosc", name: "Wiadomość", sample: "Nowa wiadomość", c: ["#ff40a0", "#ffffff"], snd: "dzwonek", p: "zegar" },
+  { id: "przypomnienie", name: "Przypomnienie", sample: "Pamiętaj o kwiatkach", c: ["#ffc000", "#ff5000"], snd: "podwojny", p: "" },
+  { id: "pogoda", name: "Pogoda", sample: "Uwaga, burza", c: ["#00c0ff", "#ffffff"], snd: "pip", p: "pogoda" },
+  { id: "odliczanie", name: "Odliczanie", sample: "Już jutro!", c: ["#ffd000", "#a040ff"], snd: "melodia", p: "odliczanie" },
+];
+const ALERT_SOUNDS = [["gwizdek", "Gwizdek sędziego"], ["dzwonek", "Dzwonek"], ["pip", "Pip"], ["podwojny", "Podwójny pip"],
+  ["melodia", "Melodia"], ["alarm", "Alarm"], ["brak", "Bez dźwięku"]];
+const ALERT_PULPITS = [["", "Pokaż alert jeszcze raz"], ["zegar", "Zegar"], ["wynik", "Wynik"], ["pogoda", "Pogoda"],
+  ["odliczanie", "Odliczanie"], ["zdjecie", "Zdjęcie"]];
+let alertsCfg = null, alertsOpen = false, alertsTimer = null;
+
+function normAlerts(d) {
+  d = d && typeof d === "object" ? d : {};
+  const out = { vol: Number.isFinite(d.vol) ? d.vol : 50, dur: Number.isFinite(d.dur) ? d.dur : 10, types: {} };
+  for (const t of ALERT_TYPES) {
+    const x = (d.types && d.types[t.id]) || {};
+    out.types[t.id] = {
+      c: Array.isArray(x.c) && x.c.length === 2 ? x.c.slice() : t.c.slice(),
+      snd: typeof x.snd === "string" ? x.snd : t.snd,
+      p: typeof x.p === "string" ? x.p : t.p,
+    };
+  }
+  return out;
+}
+
+function saveAlerts() {
+  clearTimeout(alertsTimer);
+  alertsTimer = setTimeout(() => {
+    if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+    // retained: ekrany dostaną ustawienia także po włączeniu
+    state.client.publish("pm/shared/alerts", JSON.stringify(alertsCfg), { qos: 1, retain: true }, (err) => {
+      toast(err ? "Nie udało się zapisać" : "Zapisano ✓");
+    });
+  }, 600);
+}
+
+function renderAlertsPending() {
+  const d = state.devices[state.device] || {};
+  const pend = Array.isArray(d.alerts) ? d.alerts : [];
+  $("al-pending").textContent = pend.length
+    ? `Nieotwarte na ekranie ${deviceName(state.device)}: ` + pend.map((x) => `${x.text || x.type} (pasek ${x.side})`).join(", ")
+    : "";
+}
+
+function renderAlerts() {
+  if (!alertsCfg) alertsCfg = normAlerts(null);
+  const a = alertsCfg;
+  $("al-vol").value = a.vol; $("al-vol-val").textContent = a.vol ? `${a.vol} %` : "wyciszone";
+  $("al-dur").value = a.dur; $("al-dur-val").textContent = `${a.dur} s`;
+  renderAlertsPending();
+  const box = $("al-types");
+  box.innerHTML = "";
+  for (const t of ALERT_TYPES) {
+    const cfg = a.types[t.id];
+    const card = document.createElement("div");
+    card.className = "card stack";
+    const h = document.createElement("div");
+    h.className = "item-name";
+    h.textContent = t.name;
+    const prev = document.createElement("div");
+    prev.className = "al-preview";
+    const paint = () => { prev.style.background = `repeating-linear-gradient(45deg, ${cfg.c[0]} 0 8px, ${cfg.c[1]} 8px 16px)`; };
+    paint();
+    const colors = document.createElement("div");
+    colors.className = "al-colors";
+    cfg.c.forEach((c, i) => {
+      const lab = document.createElement("label");
+      lab.className = "al-color";
+      lab.textContent = `Kolor ${i + 1} `;
+      const inp = document.createElement("input");
+      inp.type = "color";
+      inp.value = c;
+      inp.addEventListener("input", () => { cfg.c[i] = inp.value; paint(); saveAlerts(); });
+      lab.appendChild(inp);
+      colors.appendChild(lab);
+    });
+    const mkSelect = (label, opts, val, onChange) => {
+      const lab = document.createElement("label");
+      lab.className = "slider-row";
+      const sp = document.createElement("span");
+      sp.className = "row-desc";
+      sp.textContent = label;
+      const sel = document.createElement("select");
+      sel.className = "text-in";
+      for (const [v, n] of opts) {
+        const o = document.createElement("option");
+        o.value = v; o.textContent = n;
+        if (v === val) o.selected = true;
+        sel.appendChild(o);
+      }
+      sel.addEventListener("change", () => { onChange(sel.value); saveAlerts(); });
+      lab.append(sp, sel);
+      return lab;
+    };
+    const snd = mkSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; });
+    const pul = mkSelect("Po przytrzymaniu przycisku", ALERT_PULPITS, cfg.p, (v) => { cfg.p = v; });
+    const test = document.createElement("button");
+    test.className = "file-btn";
+    test.type = "button";
+    test.textContent = "Wyślij próbny alert na ten ekran";
+    test.addEventListener("click", () => {
+      clearTimeout(alertsTimer);
+      if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+      // najpierw aktualne ustawienia, potem alert (ta sama kolejka na serwerze)
+      state.client.publish("pm/shared/alerts", JSON.stringify(alertsCfg), { qos: 1, retain: true });
+      sendCmd({ cmd: "alert", type: t.id, text: t.sample }, "Alert wysłany ✓");
+    });
+    card.append(h, prev, colors, snd, pul, test);
+    box.appendChild(card);
+  }
+}
+
+function openAlerts() {
+  alertsOpen = true;
+  renderAlerts();
+  history.pushState({ alerts: true }, "");
+  show("view-alerts");
+}
+
+function closeAlerts() {
+  alertsOpen = false;
+  show("view-settings");
 }
 
 function closeSchedule() {
@@ -968,7 +1102,7 @@ function cmdAll(obj, okText) {
 }
 
 function show(view) {
-  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
+  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
   window.scrollTo(0, 0);
 }
 
@@ -1048,6 +1182,10 @@ function init() {
   });
   // harmonogram jasności
   $("btn-schedule").addEventListener("click", openSchedule);
+  $("btn-alerts").addEventListener("click", openAlerts);
+  $("btn-alerts-back").addEventListener("click", () => history.back());  // -> popstate -> closeAlerts
+  $("al-vol").addEventListener("input", (e) => { alertsCfg.vol = +e.target.value; $("al-vol-val").textContent = alertsCfg.vol ? `${alertsCfg.vol} %` : "wyciszone"; saveAlerts(); });
+  $("al-dur").addEventListener("input", (e) => { alertsCfg.dur = +e.target.value; $("al-dur-val").textContent = `${alertsCfg.dur} s`; saveAlerts(); });
   $("btn-schedule-back").addEventListener("click", () => history.back());  // -> popstate -> closeSchedule
   $("btn-tl-add").addEventListener("click", addTlPoint);
   $("btn-tl-save").addEventListener("click", () => publishSchedule([state.device], tlSorted(), "Zapisano na ekranie ✓"));
@@ -1062,6 +1200,7 @@ function init() {
   // systemowy przycisk/gest "wstecz" wraca z podstron
   window.addEventListener("popstate", () => {
     if (state.openId) closePulpit();
+    else if (alertsOpen) closeAlerts();
     else if (tl.open) {
       if (tl.dirty && !confirm("Zmiany w harmonogramie nie są zapisane. Wyjść bez zapisywania?")) {
         history.pushState({ schedule: true }, "");
