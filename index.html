@@ -22,6 +22,9 @@
         <p class="sub"><span id="dev-dot" class="dot"></span><span id="dev-name">—</span></p>
         <p class="sub-other" id="other-info"></p>
       </div>
+      <button id="btn-send" class="icon-btn" aria-label="Wyślij wiadomość na ekran">
+        <svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path fill="currentColor" d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+      </button>
       <button id="btn-settings" class="icon-btn" aria-label="Ustawienia">
         <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.48.48 0 0 0 13.9 2h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.68 8.47a.49.49 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.61.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.64l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
       </button>
@@ -217,6 +220,62 @@
       </div>
       <h2>Alert próbny</h2>
       <div id="al-types" class="stack"></div>
+    </main>
+  </section>
+
+  <!-- Wiadomość / pytanie na ekran -->
+  <section id="view-send" class="view hidden">
+    <header class="bar">
+      <button id="btn-send-back" class="icon-btn" aria-label="Wróć">
+        <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
+      </button>
+      <div class="title"><h1>Wyślij na ekran</h1><p class="sub" id="send-sub">Wiadomość albo pytanie TAK / NIE</p></div>
+      <span class="icon-btn spacer"></span>
+    </header>
+    <main class="content">
+      <div class="seg-row">
+        <button type="button" id="sd-kind-msg" class="seg-btn">Wiadomość</button>
+        <button type="button" id="sd-kind-q" class="seg-btn">Pytanie TAK / NIE</button>
+      </div>
+      <div class="card stack">
+        <label class="slider-row"><span class="row-desc">Na ekran</span><select id="sd-target" class="text-in"></select></label>
+        <input id="sd-text" class="text-in" type="text" maxlength="90" placeholder="Treść">
+        <div id="sd-preview" class="sd-preview"><span id="sd-preview-text"></span></div>
+        <div class="al-colors">
+          <label class="al-color">Tekst <input type="color" id="sd-tc"></label>
+          <label class="al-color">Ramka 1 <input type="color" id="sd-c1"></label>
+          <label class="al-color">Ramka 2 <input type="color" id="sd-c2"></label>
+        </div>
+        <label class="slider-row"><span class="row-desc">Dźwięk</span>
+          <span class="al-sound-row"><select id="sd-snd" class="text-in"></select><button type="button" id="sd-play" class="file-btn al-play" aria-label="Posłuchaj">▶</button></span>
+        </label>
+        <label class="slider-row"><span class="row-desc">Powtarzaj dźwięk, aż ktoś zamknie</span><select id="sd-rep" class="text-in"></select></label>
+        <label class="slider-row"><span class="row-desc">Jak długo na całym ekranie</span><select id="sd-dur" class="text-in"></select></label>
+        <p class="row-desc">Potem zostaje pasek nad przyciskiem (przytrzymaj go 1 s, żeby pokazać znowu). Zamknąć można tylko przyciskiem na ekranie albo tutaj w aplikacji.</p>
+      </div>
+      <div id="sd-q-box" class="card stack hidden">
+        <p class="row-desc">Na ekranie: lewy przycisk = <b class="yes-c">TAK</b>, prawy przycisk = <b class="no-c">NIE</b>.</p>
+        <label class="slider-row"><span class="row-desc">Po odpowiedzi <b class="yes-c">TAK</b></span><select id="sd-yes-a" class="text-in"></select></label>
+        <input id="sd-yes-t" class="text-in" type="text" maxlength="60" placeholder="Napis po TAK">
+        <select id="sd-yes-m" class="text-in"></select>
+        <label class="slider-row"><span class="row-desc">Po odpowiedzi <b class="no-c">NIE</b></span><select id="sd-no-a" class="text-in"></select></label>
+        <input id="sd-no-t" class="text-in" type="text" maxlength="60" placeholder="Napis po NIE">
+        <select id="sd-no-m" class="text-in"></select>
+      </div>
+      <div class="card stack">
+        <label class="row-toggle">
+          <span>
+            <span class="row-name" id="sd-notify-name">Powiadom mnie, gdy zamknie</span>
+            <span class="row-desc">Powiadomienie na ten telefon, także gdy aplikacja jest zamknięta.</span>
+          </span>
+          <span class="switch"><input type="checkbox" id="sd-notify"><span class="slider"></span></span>
+        </label>
+      </div>
+      <button id="sd-send" class="primary sd-send">Wyślij</button>
+      <h2>Teraz na ekranach</h2>
+      <div id="sd-active" class="stack"></div>
+      <h2>Ostatnie</h2>
+      <div id="sd-log" class="card stack"></div>
     </main>
   </section>
 
