@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.31";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.3.0";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -19,6 +19,19 @@ const PULPITS = {
   odliczanie: { name: "Odliczanie",     desc: "Czas do wybranej daty" },
   pogoda:  { name: "Pogoda",            desc: "Teraz, dziś i jutro" },
 };
+// Ikony pulpitów (Material Icons, 24x24) i kolor kafelka
+const ICONS = {
+  zegar: ["#4fa8ff", "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"],
+  wynik: ["#3ddc84", "M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94.63 1.5 1.98 2.63 3.61 2.96V19H7v2h10v-2h-4v-3.1c1.63-.33 2.98-1.46 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z"],
+  zdjecie: ["#ff5fa2", "M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"],
+  qr: ["#b07cff", "M3 11h8V3H3v8zm2-6h4v4H5V5zm-2 16h8v-8H3v8zm2-6h4v4H5v-4zm8-12v8h8V3h-8zm6 6h-4V5h4v4zm0 10h2v2h-2zm-6-6h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2zm2 2h2v2h-2zm2-2h2v2h-2zm0-4h2v2h-2zm2 2h2v2h-2z"],
+  odliczanie: ["#ffb02e", "M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6zm10 14.5V20H8v-3.5l4-4 4 4zm-4-5-4-4V4h8v3.5l-4 4z"],
+  pogoda: ["#2ec8e6", "M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"],
+};
+function iconTile(id) {
+  const [c, d] = ICONS[id] || ["#888", ""];
+  return `<span class="ico" style="--ic:${c}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg></span>`;
+}
 const DEFAULT_ORDER = ["zegar", "wynik", "zdjecie", "qr", "pogoda", "odliczanie"];
 
 // Znane ekrany - nazwy przyjazne dla ludzi
@@ -242,18 +255,19 @@ function selectDevice(id) {
 
 // ---------- kolor aplikacji (osobny dla każdego ekranu: pm/dev/<id>/theme, retained) ----------
 const THEME_DEFAULT = "#4fa8ff";
-const THEME_COLORS = ["#4fa8ff", "#ff5fa2", "#ffd23f", "#3ddc84", "#ff8a3d", "#b07cff", "#ff4f4f", "#2ee6e6", "#ffffff"];
 
 function themeOf(id) {
   return state.themeBy[id] || localStorage.getItem(`pm_theme_${id}`) || THEME_DEFAULT;
 }
 
-function applyTheme() {
-  const c = state.device ? themeOf(state.device) : THEME_DEFAULT;
+function applyTheme(override) {
+  const c = override || (state.device ? themeOf(state.device) : THEME_DEFAULT);
   const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
   const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-  document.documentElement.style.setProperty("--accent", c);
-  document.documentElement.style.setProperty("--on-accent", lum > 140 ? "#0b0b0b" : "#ffffff");
+  const root = document.documentElement.style;
+  root.setProperty("--accent", c);
+  root.setProperty("--accent-rgb", `${r}, ${g}, ${b}`);
+  root.setProperty("--on-accent", lum > 140 ? "#0b0b0b" : "#ffffff");
 }
 
 function setTheme(c) {
@@ -268,28 +282,9 @@ function setTheme(c) {
 }
 
 function renderTheme() {
-  const row = $("theme-row");
-  if (!row) return;
-  $("theme-for").textContent = state.device ? `Kolor aplikacji: ${deviceName(state.device)}` : "Kolor aplikacji";
-  const cur = state.device ? themeOf(state.device).toLowerCase() : "";
-  $("theme-cur").style.background = cur || THEME_DEFAULT;
-  row.innerHTML = "";
-  for (const c of THEME_COLORS) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "theme-sw" + (c === cur ? " sel" : "");
-    b.style.background = c;
-    b.setAttribute("aria-label", `Kolor ${c}`);
-    b.addEventListener("click", () => setTheme(c));
-    row.appendChild(b);
-  }
-  const inp = document.createElement("input");
-  inp.type = "color";
-  inp.className = "theme-custom";
-  inp.value = cur || THEME_DEFAULT;
-  inp.setAttribute("aria-label", "Własny kolor");
-  inp.addEventListener("change", () => setTheme(inp.value));
-  row.appendChild(inp);
+  if (!$("theme-row")) return;
+  const cur = state.device ? themeOf(state.device).toLowerCase() : THEME_DEFAULT;
+  renderSwatches("theme-row", cur, setTheme, (c) => applyTheme(c));
 }
 
 // Konfiguracja przyszła z serwera (zapamiętana dla tego ekranu)
@@ -343,6 +338,7 @@ function renderList() {
     li.innerHTML = `
       <span class="handle" aria-label="Przeciągnij, aby zmienić kolejność">⠿</span>
       <div class="item-body tap" role="button" aria-label="Opcje pulpitu">
+        ${iconTile(it.id)}
         <div class="item-text">
           <div class="item-name"></div>
           <div class="item-desc"></div>
@@ -912,13 +908,6 @@ function allDeviceIds() {
 
 // ---------- opcje jednego pulpitu ----------
 
-// Gotowe kolory (3 rzędy po 6) + kółko "+" z dowolnym kolorem z palety telefonu
-const COLORS = [
-  "#ffffff", "#ffd8a0", "#ff3030", "#ff0080", "#ff50c0", "#ff8c00",
-  "#ffb000", "#ffd400", "#c0ff00", "#30e060", "#00ffa0", "#00d8ff",
-  "#0090ff", "#3070ff", "#0000ff", "#7040ff", "#a050ff", "#d000ff",
-];
-
 function sendCmd(obj, okText) {
   if (!state.client || !state.connected || !state.device) { toast("Brak połączenia z serwerem"); return; }
   state.client.publish(`pm/dev/${state.device}/cmd`, JSON.stringify(obj), { qos: 1 }, (err) => {
@@ -926,41 +915,33 @@ function sendCmd(obj, okText) {
   });
 }
 
-function renderSwatches(boxId, current, onPick) {
-  const box = $(boxId);
-  box.innerHTML = "";
-  const cur = (current || "").toLowerCase();
-  for (const c of COLORS) {
-    const b = document.createElement("button");
-    b.className = "swatch" + (c === cur ? " sel" : "");
-    b.style.background = c;
-    b.setAttribute("aria-label", `Kolor ${c}`);
-    b.addEventListener("click", () => {
-      for (const s of box.children) s.classList.remove("sel");
-      b.classList.add("sel");
-      onPick(c);
-    });
-    box.appendChild(b);
-  }
-  // dowolny kolor: systemowa paleta barw; kolor spoza listy = to kółko jest zaznaczone i ma ten kolor
-  const custom = document.createElement("label");
-  const isCustom = /^#[0-9a-f]{6}$/.test(cur) && !COLORS.includes(cur);
-  custom.className = "swatch custom" + (isCustom ? " sel" : "");
-  if (isCustom) custom.style.background = cur;
-  custom.setAttribute("aria-label", "Dowolny kolor");
+// Kolor: jedno kółko - dotknięcie otwiera systemową paletę barw (jak przy ramce wiadomości)
+function colorPicker(label, current, onPick, live) {
+  const lab = document.createElement("label");
+  lab.className = "field color-field";
+  const name = document.createElement("span");
+  name.textContent = label;
+  const right = document.createElement("span");
+  right.className = "cpick";
+  const hex = document.createElement("span");
+  hex.className = "cpick-hex";
   const inp = document.createElement("input");
   inp.type = "color";
-  inp.value = isCustom ? cur : "#ff0000";
+  inp.value = /^#[0-9a-f]{6}$/i.test(current || "") ? current.toLowerCase() : "#ffffff";
+  hex.textContent = inp.value.toUpperCase();
+  inp.addEventListener("input", () => { hex.textContent = inp.value.toUpperCase(); if (live) live(inp.value.toLowerCase()); });
   // "change" = po zatwierdzeniu wyboru w palecie (nie przy każdym ruchu palcem)
-  inp.addEventListener("change", () => {
-    const c = inp.value.toLowerCase();
-    for (const s of box.children) s.classList.remove("sel");
-    custom.classList.add("sel");
-    custom.style.background = c;
-    onPick(c);
-  });
-  custom.appendChild(inp);
-  box.appendChild(custom);
+  inp.addEventListener("change", () => { hex.textContent = inp.value.toUpperCase(); onPick(inp.value.toLowerCase()); });
+  right.append(hex, inp);
+  lab.append(name, right);
+  return lab;
+}
+
+function renderSwatches(boxId, current, onPick, live) {
+  const box = $(boxId);
+  if (!box || box.contains(document.activeElement)) return;  // nie przerywaj wyboru koloru
+  box.innerHTML = "";
+  box.appendChild(colorPicker(box.dataset.label || "Kolor", current, onPick, live));
 }
 
 let msgColor = "#ffffff";
@@ -968,7 +949,7 @@ function fillZegar(withText = true) {
   const t = state.sharedText || {};
   if (withText) $("msg-text").value = t.text || "";
   msgColor = (t.color || msgColor).toLowerCase();
-  renderSwatches("msg-colors", msgColor, (c) => { msgColor = c; });
+  renderSwatches("msg-colors", msgColor, (c) => { msgColor = c; }, (c) => { msgColor = c; });
   const d = state.devices[state.device];
   renderSwatches("clock-colors", d && d.clock_color, sendClockColor);
 }
@@ -1801,10 +1782,6 @@ function onScreenEvent(id, d) {
 
 function init() {
   applyTheme();  // kolor zapamiętany dla ostatnio wybranego ekranu - od razu, bez mignięcia
-  $("btn-theme").addEventListener("click", () => {
-    const open = $("theme-box").classList.toggle("hidden") === false;
-    $("theme-chev").textContent = open ? "⌄" : "›";
-  });
   $("app-version").textContent = APP_VERSION;
   $("app-version-2").textContent = APP_VERSION + (STANDALONE ? " · z ikony" : " · w przeglądarce");
   $("btn-update").addEventListener("click", updateAll);
