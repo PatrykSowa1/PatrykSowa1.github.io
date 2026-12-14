@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.2.20";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.2.21";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -561,13 +561,9 @@ function openSchedule() {
 }
 
 // ---------- alerty (wspólne: pm/shared/alerts, retained) ----------
-const ALERT_TYPES = [
-  { id: "mecz", name: "Mecz", sample: "Start meczu Polska - Japonia", c: ["#ff0000", "#0040ff"], snd: "gwizdek", p: "wynik" },
-  { id: "wiadomosc", name: "Wiadomość", sample: "Nowa wiadomość", c: ["#ff40a0", "#ffffff"], snd: "dzwonek", p: "zegar" },
-  { id: "przypomnienie", name: "Przypomnienie", sample: "Pamiętaj o kwiatkach", c: ["#ffc000", "#ff5000"], snd: "podwojny", p: "" },
-  { id: "pogoda", name: "Pogoda", sample: "Uwaga, burza", c: ["#00c0ff", "#ffffff"], snd: "pip", p: "pogoda" },
-  { id: "odliczanie", name: "Odliczanie", sample: "Już jutro!", c: ["#ffd000", "#a040ff"], snd: "melodia", p: "odliczanie" },
-];
+// Na razie tylko alert próbny; rodzaje alertów (mecz itd.) dojdą w ich zakładkach.
+// Ustawienia próbnego to typ "proba" we wspólnej konfiguracji (ekran bierze z niej kolory i dźwięk).
+const ALERT_TEST = { c: ["#ff0000", "#0040ff"], snd: "gwizdek", p: "", text: "Start meczu Polska - Japonia" };
 const ALERT_SOUNDS = [["gwizdek", "Gwizdek sędziego"], ["dzwonek", "Dzwonek"], ["pip", "Pip"], ["podwojny", "Podwójny pip"],
   ["melodia", "Melodia"], ["alarm", "Alarm"], ["brak", "Bez dźwięku"]];
 const ALERT_PULPITS = [["", "Pokaż alert jeszcze raz"], ["zegar", "Zegar"], ["wynik", "Wynik"], ["pogoda", "Pogoda"],
@@ -576,16 +572,16 @@ let alertsCfg = null, alertsOpen = false, alertsTimer = null;
 
 function normAlerts(d) {
   d = d && typeof d === "object" ? d : {};
-  const out = { vol: Number.isFinite(d.vol) ? d.vol : 50, dur: Number.isFinite(d.dur) ? d.dur : 10, types: {} };
-  for (const t of ALERT_TYPES) {
-    const x = (d.types && d.types[t.id]) || {};
-    out.types[t.id] = {
-      c: Array.isArray(x.c) && x.c.length === 2 ? x.c.slice() : t.c.slice(),
-      snd: typeof x.snd === "string" ? x.snd : t.snd,
-      p: typeof x.p === "string" ? x.p : t.p,
-    };
-  }
-  return out;
+  const x = (d.types && d.types.proba) || {};
+  return {
+    vol: Number.isFinite(d.vol) ? d.vol : 50,
+    dur: Number.isFinite(d.dur) ? d.dur : 10,
+    types: { proba: {
+      c: Array.isArray(x.c) && x.c.length === 2 ? x.c.slice() : ALERT_TEST.c.slice(),
+      snd: typeof x.snd === "string" ? x.snd : ALERT_TEST.snd,
+      p: typeof x.p === "string" ? x.p : ALERT_TEST.p,
+    } },
+  };
 }
 
 function saveAlerts() {
@@ -613,66 +609,70 @@ function renderAlerts() {
   $("al-vol").value = a.vol; $("al-vol-val").textContent = a.vol ? `${a.vol} %` : "wyciszone";
   $("al-dur").value = a.dur; $("al-dur-val").textContent = `${a.dur} s`;
   renderAlertsPending();
+  const cfg = a.types.proba;
   const box = $("al-types");
   box.innerHTML = "";
-  for (const t of ALERT_TYPES) {
-    const cfg = a.types[t.id];
-    const card = document.createElement("div");
-    card.className = "card stack";
-    const h = document.createElement("div");
-    h.className = "item-name";
-    h.textContent = t.name;
-    const prev = document.createElement("div");
-    prev.className = "al-preview";
-    const paint = () => { prev.style.background = `repeating-linear-gradient(45deg, ${cfg.c[0]} 0 8px, ${cfg.c[1]} 8px 16px)`; };
-    paint();
-    const colors = document.createElement("div");
-    colors.className = "al-colors";
-    cfg.c.forEach((c, i) => {
-      const lab = document.createElement("label");
-      lab.className = "al-color";
-      lab.textContent = `Kolor ${i + 1} `;
-      const inp = document.createElement("input");
-      inp.type = "color";
-      inp.value = c;
-      inp.addEventListener("input", () => { cfg.c[i] = inp.value; paint(); saveAlerts(); });
-      lab.appendChild(inp);
-      colors.appendChild(lab);
-    });
-    const mkSelect = (label, opts, val, onChange) => {
-      const lab = document.createElement("label");
-      lab.className = "slider-row";
-      const sp = document.createElement("span");
-      sp.className = "row-desc";
-      sp.textContent = label;
-      const sel = document.createElement("select");
-      sel.className = "text-in";
-      for (const [v, n] of opts) {
-        const o = document.createElement("option");
-        o.value = v; o.textContent = n;
-        if (v === val) o.selected = true;
-        sel.appendChild(o);
-      }
-      sel.addEventListener("change", () => { onChange(sel.value); saveAlerts(); });
-      lab.append(sp, sel);
-      return lab;
-    };
-    const snd = mkSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; });
-    const pul = mkSelect("Po przytrzymaniu przycisku", ALERT_PULPITS, cfg.p, (v) => { cfg.p = v; });
-    const test = document.createElement("button");
-    test.className = "file-btn";
-    test.type = "button";
-    test.textContent = "Wyślij próbny alert na ten ekran";
-    test.addEventListener("click", () => {
-      clearTimeout(alertsTimer);
-      if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
-      // najpierw aktualne ustawienia, potem alert (ta sama kolejka na serwerze)
-      state.client.publish("pm/shared/alerts", JSON.stringify(alertsCfg), { qos: 1, retain: true });
-      sendCmd({ cmd: "alert", type: t.id, text: t.sample }, "Alert wysłany ✓");
-    });
-    card.append(h, prev, colors, snd, pul, test);
-    box.appendChild(card);
-  }
+  const card = document.createElement("div");
+  card.className = "card stack";
+  const txt = document.createElement("input");
+  txt.className = "text-in";
+  txt.type = "text";
+  txt.maxLength = 90;
+  txt.placeholder = "Napis na ekranie";
+  txt.value = localStorage.getItem("pm_alert_text") || ALERT_TEST.text;
+  txt.addEventListener("input", () => localStorage.setItem("pm_alert_text", txt.value));
+  const prev = document.createElement("div");
+  prev.className = "al-preview";
+  const paint = () => { prev.style.background = `repeating-linear-gradient(45deg, ${cfg.c[0]} 0 8px, ${cfg.c[1]} 8px 16px)`; };
+  paint();
+  const colors = document.createElement("div");
+  colors.className = "al-colors";
+  cfg.c.forEach((c, i) => {
+    const lab = document.createElement("label");
+    lab.className = "al-color";
+    lab.textContent = `Kolor ${i + 1} `;
+    const inp = document.createElement("input");
+    inp.type = "color";
+    inp.value = c;
+    inp.addEventListener("input", () => { cfg.c[i] = inp.value; paint(); saveAlerts(); });
+    lab.appendChild(inp);
+    colors.appendChild(lab);
+  });
+  const mkSelect = (label, opts, val, onChange) => {
+    const lab = document.createElement("label");
+    lab.className = "slider-row";
+    const sp = document.createElement("span");
+    sp.className = "row-desc";
+    sp.textContent = label;
+    const sel = document.createElement("select");
+    sel.className = "text-in";
+    for (const [v, n] of opts) {
+      const o = document.createElement("option");
+      o.value = v; o.textContent = n;
+      if (v === val) o.selected = true;
+      sel.appendChild(o);
+    }
+    sel.addEventListener("change", () => { onChange(sel.value); saveAlerts(); });
+    lab.append(sp, sel);
+    return lab;
+  };
+  const snd = mkSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; });
+  const pul = mkSelect("Po przytrzymaniu przycisku otwórz", ALERT_PULPITS, cfg.p, (v) => { cfg.p = v; });
+  const send = document.createElement("button");
+  send.className = "primary";
+  send.type = "button";
+  send.textContent = "Wyślij na ten ekran";
+  send.addEventListener("click", () => {
+    clearTimeout(alertsTimer);
+    if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+    const text = txt.value.trim();
+    if (!text) { toast("Wpisz napis"); return; }
+    // najpierw aktualne ustawienia (kolory, dźwięk), potem alert - ta sama kolejka na serwerze
+    state.client.publish("pm/shared/alerts", JSON.stringify(alertsCfg), { qos: 1, retain: true });
+    sendCmd({ cmd: "alert", type: "proba", text, pulpit: cfg.p }, "Alert wysłany ✓");
+  });
+  card.append(txt, prev, colors, snd, pul, send);
+  box.appendChild(card);
 }
 
 function openAlerts() {
