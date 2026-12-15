@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.3.2";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.4.0";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -239,6 +239,7 @@ function connect(acc) {
       // tylko przy zmianie koloru - przerysowanie zamknęłoby otwartą paletę barw
       if (id === state.device && state.openId === "zegar" && data.clock_color !== prevClock) renderSwatches("clock-colors", data.clock_color, sendClockColor);
       if (id === state.device && state.openId === "zegar") renderUnder();
+      if (dr.open) renderDrawDelete();
       if (id === state.device && state.openId === "pogoda") fillPogoda();
     } else if (what === "pulpits" && id === state.device) {
       applyConfig(data);
@@ -1611,7 +1612,7 @@ function cmdAll(obj, okText) {
 }
 
 function show(view) {
-  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-send", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
+  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-send", "view-draw", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
   window.scrollTo(0, 0);
 }
 
@@ -1880,6 +1881,291 @@ function onScreenEvent(id, d) {
   else if (d.by !== "aplikacja") toast(`${deviceName(id)}: zamknięto „${d.text}”`);
 }
 
+// ---------- rysowanie: cały ekran 64x64 (jak zdjęcie) albo pod zegarem 64x27 ----------
+// Cały ekran: pm/dev/<id>/image. Pod zegarem: pm/dev/<id>/under_img (retained, "0" = usuń). Piksele RGB565.
+const DRAW_W = 64, DRAW_H = { full: 64, under: 27 }, DRAW_SIZES = [1, 2, 3, 5], DRAW_UNDO = 50;
+const dr = { open: false, mode: "full", tool: "pen", color: "#ffffff", size: 1, art: {}, z: 1, ox: 0, oy: 0, ptrs: new Map(), stroke: null, pinch: null };
+const drH = () => DRAW_H[dr.mode];
+const drArt = () => dr.art[dr.mode];
+
+function loadDrawing(mode) {
+  const n = DRAW_W * DRAW_H[mode];
+  let px = null;
+  try {
+    const a = JSON.parse(localStorage.getItem(`pm_draw_${mode}`) || "null");
+    if (Array.isArray(a) && a.length === n) px = Uint32Array.from(a);
+  } catch (e) { /* brak */ }
+  return { px: px || new Uint32Array(n), undo: [], redo: [] };
+}
+
+function saveDrawing() {
+  try { localStorage.setItem(`pm_draw_${dr.mode}`, JSON.stringify(Array.from(drArt().px))); } catch (e) { /* brak miejsca */ }
+}
+
+function drawDot(x, y, color) {
+  const px = drArt().px, o = (dr.size - 1) >> 1;
+  for (let j = y - o; j < y - o + dr.size; j++) {
+    for (let i = x - o; i < x - o + dr.size; i++) {
+      if (i >= 0 && j >= 0 && i < DRAW_W && j < drH()) px[j * DRAW_W + i] = color;
+    }
+  }
+}
+
+function drawLine(x0, y0, x1, y1, color) {
+  const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+  for (let k = 0; k <= n; k++) drawDot(Math.round(x0 + (x1 - x0) * k / n), Math.round(y0 + (y1 - y0) * k / n), color);
+}
+
+function drawEllipse(x0, y0, x1, y1, color) {
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = Math.abs(x1 - x0) / 2, ry = Math.abs(y1 - y0) / 2;
+  const n = Math.max(8, Math.ceil((rx + ry) * 8));
+  for (let k = 0; k < n; k++) {
+    const a = 2 * Math.PI * k / n;
+    drawDot(Math.round(cx + rx * Math.cos(a)), Math.round(cy + ry * Math.sin(a)), color);
+  }
+}
+
+function drawFill(x, y, color) {
+  const px = drArt().px, h = drH(), from = px[y * DRAW_W + x];
+  if (from === color) return;
+  const todo = [[x, y]];
+  while (todo.length) {
+    const [i, j] = todo.pop();
+    if (i < 0 || j < 0 || i >= DRAW_W || j >= h || px[j * DRAW_W + i] !== from) continue;
+    px[j * DRAW_W + i] = color;
+    todo.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
+  }
+}
+
+function renderDraw() {
+  const cv = $("dr-canvas"), w = cv.clientWidth, h = w * drH() / DRAW_W, dpr = window.devicePixelRatio || 1;
+  if (!w) return;
+  const bw = Math.round(w * dpr), bh = Math.round(h * dpr);
+  if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+  const ctx = cv.getContext("2d"), cell = bw / DRAW_W * dr.z, gap = cell >= 6 ? Math.max(1, Math.round(dpr / 2)) : 0;
+  const px = drArt().px;
+  ctx.fillStyle = "#1b1d24";  // siatka między diodami
+  ctx.fillRect(0, 0, bw, bh);
+  for (let y = Math.floor(dr.oy); y < Math.min(drH(), dr.oy + drH() / dr.z); y++) {
+    for (let x = Math.floor(dr.ox); x < Math.min(DRAW_W, dr.ox + DRAW_W / dr.z); x++) {
+      const l = Math.round((x - dr.ox) * cell), t = Math.round((y - dr.oy) * cell);
+      ctx.fillStyle = "#" + px[y * DRAW_W + x].toString(16).padStart(6, "0");
+      ctx.fillRect(l, t, Math.round((x + 1 - dr.ox) * cell) - l - gap, Math.round((y + 1 - dr.oy) * cell) - t - gap);
+    }
+  }
+  $("dr-zoom").classList.toggle("hidden", dr.z === 1);
+}
+
+function renderDrawUi() {
+  $("dr-full").classList.toggle("on", dr.mode === "full");
+  $("dr-under").classList.toggle("on", dr.mode === "under");
+  $("dr-canvas").style.aspectRatio = `${DRAW_W} / ${drH()}`;
+  for (const b of document.querySelectorAll("[data-tool]")) b.classList.toggle("on", b.dataset.tool === dr.tool);
+  for (const b of $("dr-sizes").children) b.classList.toggle("on", +b.dataset.size === dr.size);
+  $("dr-undo").disabled = !drArt().undo.length;
+  $("dr-redo").disabled = !drArt().redo.length;
+  renderDrawDelete();
+  renderDraw();
+}
+
+function drawTargets() {
+  const t = $("dr-target").value;
+  return t === "all" ? allDeviceIds() : [t];
+}
+
+function renderDrawDelete() {
+  $("dr-delete").classList.toggle("hidden", dr.mode !== "under" || !drawTargets().some((id) => (state.devices[id] || {}).draw));
+}
+
+function renderDrawColor() {
+  const set = (c) => { dr.color = c; if (dr.tool === "eraser" || dr.tool === "pick") dr.tool = "pen"; renderDrawUi(); };
+  renderSwatches("dr-color", dr.color, set, set);
+}
+
+// miejsce dotknięcia -> dioda (poza krawędzią: wartości spoza zakresu, żeby kreska nie "kleiła się" do brzegu)
+function drawCell(p) {
+  const r = $("dr-canvas").getBoundingClientRect(), k = DRAW_W / dr.z / r.width;
+  return [Math.floor(dr.ox + (p.x - r.left) * k), Math.floor(dr.oy + (p.y - r.top) * k)];
+}
+
+function drawStrokeTo(x, y) {
+  const s = dr.stroke, px = drArt().px;
+  const color = dr.tool === "eraser" ? 0 : parseInt(dr.color.slice(1), 16);
+  const inside = x >= 0 && y >= 0 && x < DRAW_W && y < drH();
+  if (dr.tool === "pick") {
+    if (inside) s.picked = px[y * DRAW_W + x];
+    return;
+  }
+  if (dr.tool === "fill") {
+    if (!s.filled && inside) drawFill(x, y, color);
+    s.filled = true;
+  } else if (dr.tool === "pen" || dr.tool === "eraser") {
+    drawLine(s.x, s.y, x, y, color);
+    s.x = x; s.y = y;
+  } else {
+    px.set(s.before);
+    if (dr.tool === "line") drawLine(s.x, s.y, x, y, color);
+    else if (dr.tool === "circle") drawEllipse(s.x, s.y, x, y, color);
+    else {
+      drawLine(s.x, s.y, x, s.y, color); drawLine(x, s.y, x, y, color);
+      drawLine(x, y, s.x, y, color); drawLine(s.x, y, s.x, s.y, color);
+    }
+  }
+  renderDraw();
+}
+
+function drawCommit(before) {
+  const a = drArt();
+  if (before.every((v, i) => v === a.px[i])) return;
+  a.undo.push(before);
+  if (a.undo.length > DRAW_UNDO) a.undo.shift();
+  a.redo = [];
+  saveDrawing();
+}
+
+function drawView(z, ox, oy) {
+  dr.z = Math.max(1, Math.min(8, z));
+  if (dr.z < 1.05) dr.z = 1;
+  dr.ox = Math.max(0, Math.min(DRAW_W - DRAW_W / dr.z, ox));
+  dr.oy = Math.max(0, Math.min(drH() - drH() / dr.z, oy));
+  renderDraw();
+}
+
+function pinchInfo() {
+  const [a, b] = [...dr.ptrs.values()], r = $("dr-canvas").getBoundingClientRect();
+  return { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mx: ((a.x + b.x) / 2 - r.left) / r.width * DRAW_W, my: ((a.y + b.y) / 2 - r.top) / r.width * DRAW_W };
+}
+
+function drawEnd(e) {
+  if (!dr.ptrs.delete(e.pointerId)) return;
+  if (dr.ptrs.size) return;  // po powiększaniu nie rysuj, dopóki nie puszczą oba palce
+  dr.pinch = null;
+  const s = dr.stroke;
+  dr.stroke = null;
+  if (!s) return;
+  if (e.type === "pointercancel") { drArt().px.set(s.before); renderDraw(); return; }
+  if (dr.tool === "pick" && s.picked !== undefined) {
+    dr.color = "#" + s.picked.toString(16).padStart(6, "0");
+    dr.tool = "pen";
+    renderDrawColor();
+  } else drawCommit(s.before);
+  renderDrawUi();
+}
+
+function drawHistory(from, to) {
+  const a = drArt();
+  if (dr.stroke || !a[from].length) return;
+  a[to].push(a.px.slice());
+  a.px.set(a[from].pop());
+  saveDrawing();
+  renderDrawUi();
+}
+
+function setDrawMode(mode) {
+  dr.mode = mode;
+  if (!dr.art[mode]) dr.art[mode] = loadDrawing(mode);
+  dr.z = 1; dr.ox = 0; dr.oy = 0; dr.stroke = null; dr.pinch = null; dr.ptrs.clear();
+  renderDrawUi();
+}
+
+function openDraw(mode) {
+  dr.open = true;
+  fillSelect($("dr-target"), [["all", "Oba ekrany"], ...allDeviceIds().map((id) => [id, deviceName(id)])], $("dr-target").value || "all");
+  history.pushState({ draw: true }, "");
+  show("view-draw");
+  renderDrawColor();
+  setDrawMode(mode);
+}
+
+function closeDraw() {
+  dr.open = false;
+  show(state.openId ? "view-pulpit" : "view-main");
+}
+
+function publishDrawing(payload, okText) {
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  const under = dr.mode === "under", ids = drawTargets();
+  let left = ids.length, failed = 0;
+  $("dr-send").disabled = true;
+  for (const id of ids) {
+    state.client.publish(`pm/dev/${id}/${under ? "under_img" : "image"}`, payload, { qos: 1, retain: under }, (err) => {
+      if (err) failed++;
+      if (--left) return;
+      $("dr-send").disabled = false;
+      toast(failed ? "Nie udało się wysłać" : okText);
+    });
+  }
+}
+
+function sendDrawing() {
+  const px = drArt().px, bytes = new Uint8Array(px.length * 2);
+  px.forEach((c, i) => {
+    const v = ((c >> 19) & 31) << 11 | ((c >> 10) & 63) << 5 | ((c >> 3) & 31);
+    bytes[2 * i] = v & 255; bytes[2 * i + 1] = v >> 8;
+  });
+  const hidden = dr.mode === "under" && state.sharedText && state.sharedText.text;
+  publishDrawing(bytes, hidden ? "Wysłano – najpierw usuń wiadomość" : "Rysunek wysłany ✓");
+}
+
+function setupDraw() {
+  for (const n of DRAW_SIZES) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "dr-btn"; b.dataset.size = n;
+    b.setAttribute("aria-label", `Grubość ${n}`);
+    b.innerHTML = `<i style="width:${2 + n * 3}px;height:${2 + n * 3}px"></i>`;
+    b.addEventListener("click", () => { dr.size = n; renderDrawUi(); });
+    $("dr-sizes").appendChild(b);
+  }
+  for (const b of document.querySelectorAll("[data-tool]")) b.addEventListener("click", () => { dr.tool = b.dataset.tool; renderDrawUi(); });
+  const cv = $("dr-canvas");
+  cv.addEventListener("pointerdown", (e) => {
+    if (e.button || dr.ptrs.size >= 2) return;
+    e.preventDefault();
+    if (document.activeElement) document.activeElement.blur();
+    cv.setPointerCapture(e.pointerId);
+    dr.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (dr.ptrs.size === 2) {  // dwa palce: powiększanie i przesuwanie
+      if (dr.stroke) { drArt().px.set(dr.stroke.before); dr.stroke = null; }
+      const p = pinchInfo();
+      dr.pinch = { d: p.d, z: dr.z, ax: dr.ox + p.mx / dr.z, ay: dr.oy + p.my / dr.z };
+      renderDraw();
+      return;
+    }
+    const [x, y] = drawCell({ x: e.clientX, y: e.clientY });
+    dr.stroke = { x, y, before: drArt().px.slice() };
+    drawStrokeTo(x, y);
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (!dr.ptrs.has(e.pointerId)) return;
+    dr.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (dr.pinch) {
+      if (dr.ptrs.size < 2) return;
+      const p = pinchInfo(), z = Math.max(1, Math.min(8, dr.pinch.z * p.d / dr.pinch.d));
+      drawView(z, dr.pinch.ax - p.mx / z, dr.pinch.ay - p.my / z);
+    } else if (dr.stroke) drawStrokeTo(...drawCell({ x: e.clientX, y: e.clientY }));
+  });
+  cv.addEventListener("pointerup", drawEnd);
+  cv.addEventListener("pointercancel", drawEnd);
+  $("dr-zoom").addEventListener("click", () => drawView(1, 0, 0));
+  $("dr-undo").addEventListener("click", () => drawHistory("undo", "redo"));
+  $("dr-redo").addEventListener("click", () => drawHistory("redo", "undo"));
+  $("dr-clear").addEventListener("click", () => {
+    const before = drArt().px.slice();
+    drArt().px.fill(0);
+    drawCommit(before);
+    renderDrawUi();
+  });
+  $("dr-full").addEventListener("click", () => setDrawMode("full"));
+  $("dr-under").addEventListener("click", () => setDrawMode("under"));
+  $("dr-target").addEventListener("change", renderDrawDelete);
+  $("dr-send").addEventListener("click", sendDrawing);
+  $("dr-delete").addEventListener("click", () => publishDrawing("0", "Rysunek usunięty ✓"));
+  $("btn-draw-full").addEventListener("click", () => openDraw("full"));
+  $("btn-draw-under").addEventListener("click", () => openDraw("under"));
+  $("btn-draw-back").addEventListener("click", () => history.back());  // -> popstate -> closeDraw
+  window.addEventListener("resize", () => { if (dr.open) renderDraw(); });
+}
+
 // ---------- start ----------
 
 function init() {
@@ -1919,6 +2205,7 @@ function init() {
   });
   $("btn-photo-send").addEventListener("click", sendPhoto);
   setupPhotoAdjust();
+  setupDraw();
   setupPogoda();
   setupOdliczanie();
   setupWynik();
@@ -1949,7 +2236,8 @@ function init() {
 
   // systemowy przycisk/gest "wstecz" wraca z podstron
   window.addEventListener("popstate", () => {
-    if (state.openId) closePulpit();
+    if (dr.open) closeDraw();
+    else if (state.openId) closePulpit();
     else if (sendOpen) closeSend();
     else if (alertsOpen) closeAlerts();
     else if (tl.open) {
