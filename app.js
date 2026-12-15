@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.5.1";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.6.0";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -185,9 +185,9 @@ function connect(acc) {
 
     if (topic === "pm/shared/alerts") {
       alertsCfg = normAlerts(data);
-      if (alertsOpen) { renderAlerts(); renderYt(); }
+      if (alertsOpen) renderAlerts();
+      renderCats();
       if (state.openId === "odliczanie") renderCdAlertStyle();
-      if (state.openId === "wynik") renderFavAlertStyle();
       return;
     }
     if (what === "event") {
@@ -207,11 +207,13 @@ function connect(acc) {
     if (what === "yt") {  // alerty YouTube - osobne dla każdego ekranu
       if (yt.saveTimers[id]) return;  // właśnie zmieniamy - nie cofaj do poprzedniego zapisu
       state.ytBy[id] = data && typeof data === "object" ? data : {};
-      if (alertsOpen) renderYt();
+      renderCats();
       return;
     }
     if (what === "teams") {  // ulubione drużyny - osobne dla każdego ekranu
+      if (tm.saveTimers[id]) return;  // właśnie zmieniamy - nie cofaj do poprzedniego zapisu
       state.teamsBy[id] = data && Array.isArray(data.teams) ? data : { teams: [], al: {} };
+      renderCats();
       if (state.openId === "wynik" && id === state.device) fillWynik();
       return;
     }
@@ -340,6 +342,7 @@ const CHECK_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="
 function renderList() {
   const ul = $("pulpit-list");
   ul.innerHTML = "";
+  renderCats();
   for (const it of state.items) {
     const p = PULPITS[it.id];
     const li = document.createElement("li");
@@ -652,8 +655,7 @@ function openSchedule() {
 }
 
 // ---------- alerty (wspólne: pm/shared/alerts, retained) ----------
-// Na razie tylko alert próbny; rodzaje alertów (mecz itd.) dojdą w ich zakładkach.
-// Ustawienia próbnego to typ "proba" we wspólnej konfiguracji (ekran bierze z niej kolory i dźwięk).
+// Ustawienia → Alerty: ogólne i próbny alert. Kanały YouTube i drużyny: kategoria "Alerty" na stronie głównej.
 const ALERT_TEST = { c: ["#ff0000", "#0040ff"], snd: "gwizdek", p: "", text: "Start meczu Polska - Japonia" };
 const ALERT_SOUNDS = [["gwizdek", "Gwizdek"], ["dzwonek", "Dzwonek"], ["pip", "Pip"], ["podwojny", "Podwójny pip"],
   ["melodia", "Melodia"], ["alarm", "Alarm"], ["brak", "Bez dźwięku"]];
@@ -810,12 +812,12 @@ function alertSelect(label, opts, val, onChange, save = saveAlerts) {
   return lab;
 }
 
-// wyślij alert na bieżący ekran, najpierw aktualne ustawienia (ta sama kolejka na serwerze)
-function sendTestAlert(obj) {
+// próbny alert; najpierw aktualne ustawienia (ta sama kolejka na serwerze)
+function sendTestAlert(dev, obj) {
   clearTimeout(alertsTimer);
   if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
   state.client.publish("pm/shared/alerts", JSON.stringify(alertsCfg), { qos: 1, retain: true });
-  sendCmd(Object.assign({ cmd: "alert" }, obj), "Alert wysłany ✓");
+  state.client.publish(`pm/dev/${dev}/cmd`, JSON.stringify(Object.assign({ cmd: "alert" }, obj)), { qos: 1 }, (err) => toast(err ? "Nie udało się wysłać" : "Alert wysłany ✓"));
 }
 
 function saveAlerts() {
@@ -837,37 +839,62 @@ function renderAlertsPending() {
     : "";
 }
 
+// Rodzaje do wypróbowania na wybranym ekranie: [klucz, nazwa, komenda] (własny = null)
+function testKinds(dev) {
+  const cd = (state.countdown && state.countdown.title) || "";
+  const look = (a) => ({ c: a.c, snd: a.snd, dur: a.dur });
+  return [["", "Własny", null],
+    ...ytItems(dev).map((x) => [`yt:${x.ch}`, x.n, Object.assign({ type: "youtube", text: `${x.n} wrzucił nowy film\nPrzykładowy tytuł filmu` }, look(x))]),
+    ...teamCfg(dev).teams.map((t) => [`tm:${t.id}`, t.n, Object.assign({ type: "mecz", text: `GOL! ${t.n} 1:0`, pulpit: `wynik:${t.id}` }, look(teamAl(dev, t)))]),
+    ["cd", "Odliczanie", { type: "odliczanie", text: cd ? `Za godzinę: ${cd}` : "Za godzinę koniec odliczania", pulpit: "odliczanie" }]];
+}
+
+const testSel = { dev: null, kind: "" };
 function renderAlerts() {
   if (!alertsCfg) alertsCfg = normAlerts(null);
   const a = alertsCfg;
   $("al-vol").value = a.vol; $("al-vol-val").textContent = a.vol ? `${a.vol} %` : "wyciszone";
   $("al-dur").value = a.dur; $("al-dur-val").textContent = `${a.dur} s`;
   renderAlertsPending();
-  const cfg = alertType("proba");
-  const box = $("al-types");
+  const box = $("al-types"), act = document.activeElement;
+  if (box.contains(act) && (act.type === "color" || act.type === "text")) return;  // nie przerywaj pisania / wyboru koloru
+  const cfg = alertType("proba"), dev = testSel.dev || state.device;
+  const kinds = testKinds(dev);
+  if (!kinds.some(([k]) => k === testSel.kind)) testSel.kind = "";
   box.innerHTML = "";
   const card = document.createElement("div");
   card.className = "card stack";
+  card.append(
+    alertSelect("Na", allDeviceIds().map((id) => [id, deviceName(id)]), dev, (v) => { testSel.dev = v; renderAlerts(); }, () => {}),
+    alertSelect("Rodzaj", kinds, testSel.kind, (v) => { testSel.kind = v; renderAlerts(); }, () => {}));
   const txt = document.createElement("input");
-  txt.className = "text-in";
-  txt.type = "text";
-  txt.maxLength = 90;
-  txt.placeholder = "Napis";
-  txt.value = localStorage.getItem("pm_alert_text") || ALERT_TEST.text;
-  txt.addEventListener("input", () => localStorage.setItem("pm_alert_text", txt.value));
-  const [prev, colors] = alertColorsEls(cfg);
-  const snd = alertSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; });
-  const pul = alertSelect("Potem pokaż", ALERT_PULPITS, cfg.p, (v) => { cfg.p = v; });
+  if (!testSel.kind) {
+    txt.className = "text-in";
+    txt.type = "text";
+    txt.maxLength = 90;
+    txt.placeholder = "Napis";
+    txt.value = localStorage.getItem("pm_alert_text") || ALERT_TEST.text;
+    txt.addEventListener("input", () => localStorage.setItem("pm_alert_text", txt.value));
+    const [prev, colors] = alertColorsEls(cfg);
+    card.append(txt, prev, colors,
+      alertSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; }),
+      alertSelect("Potem pokaż", ALERT_PULPITS, cfg.p, (v) => { cfg.p = v; }));
+  }
   const send = document.createElement("button");
   send.className = "primary";
   send.type = "button";
-  send.textContent = "Wyślij próbny alert";
+  send.textContent = "Wyślij";
   send.addEventListener("click", () => {
-    const text = txt.value.trim();
-    if (!text) { toast("Wpisz napis"); return; }
-    sendTestAlert({ type: "proba", text, pulpit: cfg.p });
+    const k = testKinds(dev).find(([id]) => id === testSel.kind);
+    let obj = k && k[2];
+    if (!obj) {
+      const text = txt.value.trim();
+      if (!text) { toast("Wpisz napis"); return; }
+      obj = { type: "proba", text, pulpit: cfg.p };
+    }
+    sendTestAlert(dev, obj);
   });
-  card.append(txt, prev, colors, snd, pul, send);
+  card.appendChild(send);
   box.appendChild(card);
 }
 
@@ -943,14 +970,6 @@ function ytSettings(dev, x) {
   box.className = "stack yt-more";
   const look = { c: x.c.slice() };
   const [prev, colors] = alertColorsEls(look, () => ytSet(dev, x.ch, { c: look.c.slice() }));
-  const test = document.createElement("button");
-  test.className = "file-btn";
-  test.type = "button";
-  test.textContent = "Wyślij próbny alert";
-  test.addEventListener("click", () => {
-    const c = ytItems(dev).find((i) => i.ch === x.ch);
-    if (c) sendCmd({ cmd: "alert", type: "youtube", text: `${c.n} wrzucił nowy film\nPrzykładowy tytuł filmu`, c: c.c, snd: c.snd, dur: c.dur }, "Alert wysłany ✓");
-  });
   const del = document.createElement("button");
   del.className = "danger";
   del.type = "button";
@@ -964,7 +983,7 @@ function ytSettings(dev, x) {
     prev, colors,
     alertSelect("Dźwięk", ALERT_SOUNDS, x.snd, (snd) => ytSet(dev, x.ch, { snd }, true), () => {}),
     alertSelect("Czas napisu", YT_DUR, x.dur, (v) => ytSet(dev, x.ch, { dur: +v }, true), () => {}),
-    test, del);
+    del);
   return box;
 }
 
@@ -981,27 +1000,35 @@ function renderYt() {
   const items = dev ? ytItems(dev) : [];
   box.classList.toggle("hidden", !items.length);
   for (const x of items) {
-    const card = document.createElement("div");
-    card.className = "card yt-card";
-    const row = document.createElement("div");
-    row.className = "yt-row";
-    const name = document.createElement("button");
-    name.type = "button";
-    name.className = "yt-name";
-    name.setAttribute("aria-expanded", yt.open === x.ch);
-    const t = document.createElement("span");
-    t.textContent = x.n;
-    const arrow = document.createElement("i");
-    arrow.textContent = "›";
-    name.append(ytAvatar(x), t, arrow);
-    name.addEventListener("click", () => { yt.open = yt.open === x.ch ? null : x.ch; renderYt(); });
-    const sw = switchEl(!!x.on, (on) => ytSet(dev, x.ch, { on }, true));
-    sw.querySelector("input").setAttribute("aria-label", x.n);
-    row.append(name, sw);
-    card.appendChild(row);
-    if (yt.open === x.ch) card.appendChild(ytSettings(dev, x));
-    box.appendChild(card);
+    box.appendChild(alertCard(ytAvatar(x), x.n, !!x.on, yt.open === x.ch,
+      () => { yt.open = yt.open === x.ch ? null : x.ch; renderYt(); },
+      (on) => ytSet(dev, x.ch, { on }, true),
+      () => ytSettings(dev, x)));
   }
+}
+
+// wiersz z obrazkiem, nazwą (rozwija ustawienia) i włącznikiem
+function alertCard(pic, title, on, open, onTap, onSwitch, more) {
+  const card = document.createElement("div");
+  card.className = "card yt-card";
+  const row = document.createElement("div");
+  row.className = "yt-row";
+  const name = document.createElement("button");
+  name.type = "button";
+  name.className = "yt-name";
+  name.setAttribute("aria-expanded", open);
+  const t = document.createElement("span");
+  t.textContent = title;
+  const arrow = document.createElement("i");
+  arrow.textContent = "›";
+  name.append(pic, t, arrow);
+  name.addEventListener("click", onTap);
+  const sw = switchEl(on, onSwitch);
+  sw.querySelector("input").setAttribute("aria-label", title);
+  row.append(name, sw);
+  card.appendChild(row);
+  if (open) card.appendChild(more());
+  return card;
 }
 
 // link, @nazwa albo id kanału = dokładne trafienie; zwykły tekst = wyszukiwanie po nazwie
@@ -1091,12 +1118,97 @@ function ytAdd(r) {
   renderYt();
 }
 
+// ---------- alerty drużyn (osobno dla drużyny: pole "al" w pm/dev/<id>/teams) ----------
+const tm = { open: null, saveTimers: {} };
+
+function teamCfg(dev) {
+  const t = state.teamsBy[dev] || {};
+  return { teams: Array.isArray(t.teams) ? t.teams : [], al: t.al || {} };
+}
+
+// ustawienia drużyny; czego nie zapisano - ze wspólnych ustawień sprzed 0.6.0
+function teamAl(dev, t) {
+  const g = teamCfg(dev).al, a = alertType("mecz");
+  return Object.assign({ on: true, start: g.start !== false, goal: g.goal !== false, end: g.end !== false,
+    c: a.c.slice(), snd: a.snd, dur: Number.isFinite(a.dur) ? a.dur : alertsCfg.dur }, t.al || {});
+}
+
+function teamSet(dev, id, patch, now) {
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); renderTeams(); return; }
+  const c = teamCfg(dev);
+  state.teamsBy[dev] = { teams: c.teams.map((t) => (t.id === id ? Object.assign({}, t, { al: Object.assign(teamAl(dev, t), patch) }) : t)), al: c.al };
+  clearTimeout(tm.saveTimers[dev]);
+  tm.saveTimers[dev] = setTimeout(() => {
+    delete tm.saveTimers[dev];
+    state.client.publish(`pm/dev/${dev}/teams`, JSON.stringify(state.teamsBy[dev]), { qos: 1, retain: true }, (err) => toast(err ? "Nie udało się zapisać" : "Zapisano ✓"));
+  }, now ? 0 : 600);
+}
+
+function teamSettings(dev, t) {
+  const box = document.createElement("div");
+  box.className = "stack yt-more";
+  const al = teamAl(dev, t), look = { c: al.c.slice() };
+  const [prev, colors] = alertColorsEls(look, () => teamSet(dev, t.id, { c: look.c.slice() }));
+  const durs = YT_DUR.some(([v]) => v === al.dur) ? YT_DUR : [[al.dur, `${al.dur} s`], ...YT_DUR];
+  box.append(
+    ...[["start", "Start meczu"], ["goal", "Gol"], ["end", "Koniec meczu"]].map(([k, name]) => toggleRow(name, al[k], (v) => teamSet(dev, t.id, { [k]: v }, true))),
+    prev, colors,
+    alertSelect("Dźwięk", ALERT_SOUNDS, al.snd, (snd) => teamSet(dev, t.id, { snd }, true), () => {}),
+    alertSelect("Czas napisu", durs, al.dur, (v) => teamSet(dev, t.id, { dur: +v }, true), () => {}));
+  return box;
+}
+
+function renderTeams() {
+  const dev = state.device, box = $("tm-box"), act = document.activeElement;
+  const teams = dev ? teamCfg(dev).teams : [];
+  $("tm-count").textContent = `${teams.length}/6`;
+  $("tm-dev").textContent = dev ? deviceName(dev) : "";
+  if (box.contains(act) && (act.type === "color" || act.tagName === "SELECT")) return;
+  box.innerHTML = "";
+  box.classList.toggle("hidden", !teams.length);
+  for (const t of teams) {
+    const img = document.createElement(t.lg ? "img" : "span");
+    img.className = t.lg ? "fav-logo" : "yt-ava";
+    if (t.lg) { img.src = logoUrl(t); img.alt = ""; } else img.textContent = t.n.charAt(0);
+    box.appendChild(alertCard(img, t.n, teamAl(dev, t).on, tm.open === t.id,
+      () => { tm.open = tm.open === t.id ? null : t.id; renderTeams(); },
+      (on) => teamSet(dev, t.id, { on }, true),
+      () => teamSettings(dev, t)));
+  }
+}
+
+// ---------- kategoria "Alerty" na stronie głównej ----------
+let cat = null;  // otwarty widok: "yt" | "teams"
+
+function renderCats() {
+  const n = state.device ? teamCfg(state.device).teams.length : 0;
+  $("btn-cat-yt-desc").textContent = `${ytUsed()}/${YT_MAX}`;
+  $("btn-cat-teams-desc").textContent = `${n}/6`;
+  if (cat === "yt") renderYt();
+  if (cat === "teams") renderTeams();
+}
+
+function openCat(name) {
+  if (!state.device) { toast("Najpierw wybierz ekran"); return; }
+  cat = name;
+  yt.open = tm.open = null;
+  if (name === "yt") ytResults(null, "");
+  else { $("tm-add-slot").appendChild($("fav-add")); fillWynik(); }  // ten sam wybór drużyny co w pulpicie "Wynik"
+  renderCats();
+  history.pushState({ cat: name }, "");
+  show(`view-${name}`);
+}
+
+function closeCat() {
+  cat = null;
+  $("fav-add-home").appendChild($("fav-add"));
+  show(state.openId ? "view-pulpit" : "view-main");
+}
+
 function openAlerts() {
   alertsOpen = true;
-  yt.open = null;
-  ytResults(null, "");
+  testSel.dev = state.device;
   renderAlerts();
-  renderYt();
   history.pushState({ alerts: true }, "");
   show("view-alerts");
 }
@@ -1280,6 +1392,7 @@ function sendTeams(cfg, okText) {
   });
   state.teamsBy[state.device] = cfg;
   fillWynik();
+  renderCats();
 }
 
 function logoUrl(t) {
@@ -1350,58 +1463,8 @@ function fillFavTeams() {
   }
 }
 
-function renderFavAlertStyle() {
-  const box = $("fav-alert-style");
-  if (box.contains(document.activeElement)) return;  // nie przerywaj wyboru koloru
-  const cfg = alertType("mecz");
-  box.innerHTML = "";
-  const [prev, colors] = alertColorsEls(cfg);
-  const snd = alertSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; });
-  const test = document.createElement("button");
-  test.className = "file-btn";
-  test.type = "button";
-  test.textContent = "Wyślij próbny alert";
-  test.addEventListener("click", () => {
-    const f = favCfg().teams[0];
-    sendTestAlert({ type: "mecz", text: `GOL! ${f ? f.n : "Polska"} 1:0`, pulpit: f ? `wynik:${f.id}` : "wynik" });
-  });
-  box.append(prev, colors, snd, test);
-}
-
-function renderFavAlerts() {
-  const box = $("fav-alerts");
-  const cfg = favCfg();
-  box.innerHTML = "";
-  for (const [k, name] of [["start", "Start meczu"], ["goal", "Gol"], ["end", "Koniec meczu"]]) {
-    const lab = document.createElement("label");
-    lab.className = "row-toggle";
-    const txt = document.createElement("span");
-    const nm = document.createElement("span");
-    nm.className = "row-name";
-    nm.textContent = name;
-    txt.appendChild(nm);
-    const sw = document.createElement("span");
-    sw.className = "switch";
-    const inp = document.createElement("input");
-    inp.type = "checkbox";
-    inp.checked = cfg.al[k] !== false;
-    const sl = document.createElement("span");
-    sl.className = "slider";
-    sw.append(inp, sl);
-    lab.append(txt, sw);
-    inp.addEventListener("change", () => {
-      const c = favCfg();
-      c.al[k] = inp.checked;
-      sendTeams(c, inp.checked ? "Alert włączony ✓" : "Alert wyłączony");
-    });
-    box.appendChild(lab);
-  }
-}
-
 async function fillWynik() {
   renderFavList();
-  renderFavAlerts();
-  renderFavAlertStyle();
   const groups = await loadTeams();
   const ls = $("fav-league");
   if (!ls.options.length) {
@@ -1425,6 +1488,7 @@ function setupWynik() {
     if (c.teams.some((x) => x.id === t.id)) { toast("Ta drużyna już jest na liście"); return; }
     if (c.teams.length >= 6) { toast("Najwyżej 6 drużyn"); return; }
     c.teams.push({ id: t.id, n: t.n, a: t.a, lg: t.lg });
+    tm.open = t.id;
     sendTeams(c, `${t.n} dodana ✓`);
   });
 }
@@ -1455,15 +1519,7 @@ function renderCdAlertStyle() {
   box.innerHTML = "";
   const [prev, colors] = alertColorsEls(cfg);
   const snd = alertSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; });
-  const test = document.createElement("button");
-  test.className = "file-btn";
-  test.type = "button";
-  test.textContent = "Wyślij próbny alert";
-  test.addEventListener("click", () => {
-    const t = (state.countdown && state.countdown.title) || "";
-    sendTestAlert({ type: "odliczanie", text: t ? `Za godzinę: ${t}` : "Za godzinę koniec odliczania", pulpit: "odliczanie" });
-  });
-  box.append(prev, colors, snd, test);
+  box.append(prev, colors, snd);
 }
 
 function renderCdAlerts() {
@@ -1776,7 +1832,7 @@ function cmdAll(obj, okText) {
 }
 
 function show(view) {
-  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-send", "view-draw", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
+  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-yt", "view-teams", "view-send", "view-draw", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
   window.scrollTo(0, 0);
 }
 
@@ -2410,6 +2466,11 @@ function init() {
   // harmonogram jasności
   $("btn-schedule").addEventListener("click", openSchedule);
   $("btn-alerts").addEventListener("click", openAlerts);
+  $("btn-cat-yt").addEventListener("click", () => openCat("yt"));
+  $("btn-cat-teams").addEventListener("click", () => openCat("teams"));
+  $("btn-fav-alerts").addEventListener("click", () => openCat("teams"));
+  $("btn-yt-back").addEventListener("click", () => history.back());  // -> popstate -> closeCat
+  $("btn-teams-back").addEventListener("click", () => history.back());
   $("yt-find").addEventListener("click", ytFind);
   $("yt-q").addEventListener("keydown", (e) => { if (e.key === "Enter") ytFind(); });
   $("btn-alerts-back").addEventListener("click", () => history.back());  // -> popstate -> closeAlerts
@@ -2432,6 +2493,7 @@ function init() {
   window.addEventListener("hashchange", () => { if (location.hash.length > 1) location.reload(); });
   window.addEventListener("popstate", () => {
     if (dr.open) closeDraw();
+    else if (cat) closeCat();
     else if (state.openId) closePulpit();
     else if (sendOpen) closeSend();
     else if (alertsOpen) closeAlerts();
