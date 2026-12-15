@@ -216,8 +216,15 @@
         </label>
         <p class="row-desc" id="al-pending"></p>
       </div>
-      <h2>Alerty Tivolt</h2>
-      <div id="yt-box" class="stack"></div>
+      <h2>YouTube <span class="tag" id="yt-count"></span> <span class="tag" id="yt-dev"></span></h2>
+      <div id="yt-box" class="stack hidden"></div>
+      <div class="card stack yt-search">
+        <div class="yt-row">
+          <input id="yt-q" class="text-in" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" maxlength="120" placeholder="Nazwa kanału" aria-label="Nazwa kanału">
+          <button id="yt-find" class="file-btn yt-add" type="button">Szukaj</button>
+        </div>
+        <div id="yt-res" class="stack"></div>
+      </div>
       <h2>Próba</h2>
       <div id="al-types" class="stack"></div>
     </main>
