@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.4.1";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.4.2";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -1900,9 +1900,9 @@ function onScreenEvent(id, d) {
   else if (d.by !== "aplikacja") toast(`${deviceName(id)}: zamknięto „${d.text}”`);
 }
 
-// ---------- rysowanie: cały ekran 64x64 (jak zdjęcie) albo pod zegarem 64x27 ----------
+// ---------- rysowanie: cały ekran 64x64 (jak zdjęcie) albo pod zegarem 64x35 ----------
 // Cały ekran: pm/dev/<id>/image. Pod zegarem: pm/dev/<id>/under_img (retained, "0" = usuń). Piksele RGB565.
-const DRAW_W = 64, DRAW_H = { full: 64, under: 27 }, DRAW_SIZES = [1, 2, 3, 5], DRAW_UNDO = 50;
+const DRAW_W = 64, DRAW_H = { full: 64, under: 35 }, DRAW_SIZES = [1, 2, 3, 5], DRAW_UNDO = 50;
 const dr = { open: false, mode: "full", tool: "pen", color: "#ffffff", size: 1, art: {}, z: 1, ox: 0, oy: 0, ptrs: new Map(), stroke: null, pinch: null };
 const drH = () => DRAW_H[dr.mode];
 const drArt = () => dr.art[dr.mode];
@@ -1913,6 +1913,10 @@ function loadDrawing(mode) {
   try {
     const a = JSON.parse(localStorage.getItem(`pm_draw_${mode}`) || "null");
     if (Array.isArray(a) && a.length === n) px = Uint32Array.from(a);
+    else if (mode === "under" && Array.isArray(a) && a.length === DRAW_W * 27) {  // rysunek sprzed 0.4.2: na środek (tak samo robi ekran)
+      px = new Uint32Array(n);
+      px.set(a, DRAW_W * 4);
+    }
   } catch (e) { /* brak */ }
   return { px: px || new Uint32Array(n), undo: [], redo: [] };
 }
