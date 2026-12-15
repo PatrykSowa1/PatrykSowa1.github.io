@@ -79,6 +79,7 @@
             <span class="switch"><input type="checkbox" id="under-w"><span class="slider"></span></span></label>
           <label class="row-toggle"><span><span class="row-name">Wynik meczu na żywo</span></span>
             <span class="switch"><input type="checkbox" id="under-m"><span class="slider"></span></span></label>
+          <button id="btn-draw-under" class="file-btn" type="button">Narysuj</button>
         </div>
       </div>
 
@@ -106,6 +107,7 @@
             <input type="file" id="photo-file" accept="image/*">
             <span>Wybierz zdjęcie z telefonu</span>
           </label>
+          <button id="btn-draw-full" class="file-btn" type="button">Narysuj</button>
           <div id="photo-preview-wrap" class="preview-wrap hidden">
             <canvas id="photo-preview" width="320" height="320"></canvas>
             <button id="btn-photo-adjust" class="file-btn" type="button">Dostosuj obraz ▾</button>
@@ -269,6 +271,47 @@
       <div id="sd-log-wrap" class="hidden">
         <h2>Ostatnie</h2>
         <div id="sd-log" class="card stack"></div>
+      </div>
+    </main>
+  </section>
+
+  <!-- Rysowanie -->
+  <section id="view-draw" class="view hidden">
+    <header class="bar">
+      <button id="btn-draw-back" class="icon-btn" aria-label="Wróć">
+        <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
+      </button>
+      <div class="title"><h1>Rysowanie</h1></div>
+      <button id="dr-undo" class="icon-btn" aria-label="Cofnij"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+      <button id="dr-redo" class="icon-btn" aria-label="Ponów"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+    </header>
+    <main class="content">
+      <div class="seg-row">
+        <button type="button" id="dr-full" class="seg-btn">Cały ekran</button>
+        <button type="button" id="dr-under" class="seg-btn">Pod zegarem</button>
+      </div>
+      <div class="dr-wrap">
+        <canvas id="dr-canvas"></canvas>
+        <button id="dr-zoom" type="button" class="dr-zoom hidden" aria-label="Cały rysunek">1×</button>
+      </div>
+      <div class="card stack">
+        <div class="dr-tools">
+          <button type="button" class="dr-btn" data-tool="pen" aria-label="Pędzel" title="Pędzel"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg></button>
+          <button type="button" class="dr-btn" data-tool="eraser" aria-label="Gumka" title="Gumka"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 20l-5-5L14 5l6 6-9 9zM9 10l6 6M9 20h11"/></svg></button>
+          <button type="button" class="dr-btn" data-tool="fill" aria-label="Wypełnij" title="Wypełnij"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l7-7 7 7-7 7zM12 5L9 2M5 12h14M21 16v3"/></svg></button>
+          <button type="button" class="dr-btn" data-tool="line" aria-label="Linia" title="Linia"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19L19 5"/></svg></button>
+          <button type="button" class="dr-btn" data-tool="rect" aria-label="Prostokąt" title="Prostokąt"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="12"/></svg></button>
+          <button type="button" class="dr-btn" data-tool="circle" aria-label="Koło" title="Koło"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg></button>
+          <button type="button" class="dr-btn" data-tool="pick" aria-label="Pobierz kolor" title="Pobierz kolor"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4 8-8 3 3-8 8zM12 7l5 5M15 8l2-3a2 2 0 0 1 3 3l-3 2"/></svg></button>
+        </div>
+        <div class="field"><span>Grubość</span><div class="dr-sizes" id="dr-sizes"></div></div>
+        <div id="dr-color" data-label="Kolor"></div>
+        <button id="dr-clear" class="file-btn" type="button">Wyczyść</button>
+      </div>
+      <div class="card stack">
+        <label class="field"><span>Do</span><select id="dr-target" class="text-in"></select></label>
+        <button id="dr-send" class="primary" type="button">Wyślij</button>
+        <button id="dr-delete" class="danger hidden" type="button">Usuń spod zegara</button>
       </div>
     </main>
   </section>
