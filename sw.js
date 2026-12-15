@@ -1,6 +1,6 @@
 // Pixel Messenger - pamięć podręczna aplikacji (działa szybko i otwiera się także przy słabym zasięgu).
 // Przy każdej nowej wersji aplikacji zmień CACHE, żeby telefony pobrały nowe pliki.
-const CACHE = "pm-app-0.4.3";
+const CACHE = "pm-app-0.4.4";
 const FILES = [
   "./",
   "index.html",
@@ -49,7 +49,7 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (x) { d = { body: e.data ? e.data.text() : "" }; }
-  e.waitUntil(self.registration.showNotification(d.title || "3.14-xel", {
+  e.waitUntil(self.registration.showNotification(d.title || "PIXEL", {
     body: d.body || "",
     icon: "icon-192.png",
     badge: "icon-192.png",
