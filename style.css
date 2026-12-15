@@ -372,7 +372,8 @@ select.text-in option { background: var(--panel-solid); }
 .icon-btn:disabled { opacity: .35; cursor: default; }
 
 /* ---------- kanały YouTube ---------- */
-#yt-box { gap: 10px; margin-bottom: 10px; }
+#yt-box, #tm-box { gap: 10px; margin-bottom: 10px; }
+.title h1 .tag { font-size: 12px; font-weight: 600; letter-spacing: 0; padding: 3px 9px; border-radius: 999px; background: rgba(var(--accent-rgb), .14); color: var(--accent); vertical-align: middle; }
 .yt-card { padding: 10px 14px; }
 .yt-row { display: flex; align-items: center; gap: 12px; }
 .yt-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 4px 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
