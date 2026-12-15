@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.4.5";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.5.0";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -41,7 +41,7 @@ const $ = (id) => document.getElementById(id);
 const state = {
   themeBy: {},  // id ekranu -> kolor motywu aplikacji
   teamsBy: {},  // id ekranu -> {teams, al}
-  ytBy: {},     // id ekranu -> {on, v, l, ch, n} (alerty YouTube)
+  ytBy: {},     // id ekranu -> {items: [...]} (kanały YouTube)
   client: null,
   connected: false,
   device: null,
@@ -205,8 +205,9 @@ function connect(acc) {
       return;
     }
     if (what === "yt") {  // alerty YouTube - osobne dla każdego ekranu
+      if (yt.saveTimers[id]) return;  // właśnie zmieniamy - nie cofaj do poprzedniego zapisu
       state.ytBy[id] = data && typeof data === "object" ? data : {};
-      if (alertsOpen && id === state.device) renderYt();
+      if (alertsOpen) renderYt();
       return;
     }
     if (what === "teams") {  // ulubione drużyny - osobne dla każdego ekranu
@@ -693,7 +694,7 @@ function alertType(id) {
 }
 
 // pasek podglądu + dwa kolory (zmiana zapisuje się sama)
-function alertColorsEls(cfg) {
+function alertColorsEls(cfg, save = saveAlerts) {
   const prev = document.createElement("div");
   prev.className = "al-preview";
   const paint = () => { prev.style.background = `repeating-linear-gradient(45deg, ${cfg.c[0]} 0 8px, ${cfg.c[1]} 8px 16px)`; };
@@ -707,7 +708,7 @@ function alertColorsEls(cfg) {
     const inp = document.createElement("input");
     inp.type = "color";
     inp.value = c;
-    inp.addEventListener("input", () => { cfg.c[i] = inp.value; paint(); saveAlerts(); });
+    inp.addEventListener("input", () => { cfg.c[i] = inp.value; paint(); save(); });
     lab.appendChild(inp);
     colors.appendChild(lab);
   });
@@ -774,7 +775,7 @@ function playAlertSound(name) {
   }
 }
 
-function alertSelect(label, opts, val, onChange) {
+function alertSelect(label, opts, val, onChange, save = saveAlerts) {
   const lab = document.createElement("label");
   lab.className = "field";
   const sp = document.createElement("span");
@@ -789,7 +790,7 @@ function alertSelect(label, opts, val, onChange) {
   }
   sel.addEventListener("change", () => {
     onChange(sel.value);
-    saveAlerts();
+    save();
     if (opts === ALERT_SOUNDS) playAlertSound(sel.value);  // posłuchaj od razu na telefonie
   });
   if (opts === ALERT_SOUNDS) {
@@ -870,21 +871,38 @@ function renderAlerts() {
   box.appendChild(card);
 }
 
-// ---------- alerty YouTube (kanał Tivolt) ----------
-// Włączenie i rodzaje (filmy / na żywo): osobno dla ekranu, pm/dev/<id>/yt (retained).
-// Kolory, dźwięk i czas napisu: rodzaj "youtube" we wspólnej konfiguracji alertów.
-const YT_CH = { ch: "UCv2IxyoJetx3b3nPbHJbx3g", n: "Tivolt" };
+// ---------- alerty z kanałów YouTube ----------
+// Kanały osobno dla ekranu: pm/dev/<id>/yt (retained) {"items":[{ch,n,h,img,on,v,l,c,snd,dur}]}.
+// Limit YouTube jest wspólny dla wszystkich ekranów, więc miejsca liczymy razem.
+const YT_MAX = 10;
 const YT_DUR = [[10, "10 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [0, "Do zamknięcia"]];
+const yt = { open: null, rid: null, timer: 0, saveTimers: {} };
 
-function ytCfg(dev) {
-  return Object.assign({ on: false, v: true, l: true }, state.ytBy[dev] || {}, YT_CH);
+function ytItems(dev) {
+  const d = state.ytBy[dev] || {};
+  if (Array.isArray(d.items)) return d.items;
+  if (!d.ch) return [];
+  const a = alertType("youtube");  // zapis sprzed 0.5.0: jeden kanał, wygląd wspólny dla ekranów
+  return [{ ch: d.ch, n: d.n || "Kanał", on: !!d.on, v: !!d.v, l: !!d.l, c: a.c.slice(), snd: a.snd, dur: Number.isFinite(a.dur) ? a.dur : 30 }];
 }
 
-function sendYt(dev, cfg) {
-  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); renderYt(); return; }
-  state.ytBy[dev] = cfg;
-  state.client.publish(`pm/dev/${dev}/yt`, JSON.stringify(cfg), { qos: 1, retain: true }, (err) => toast(err ? "Nie udało się zapisać" : "Zapisano ✓"));
-  renderYt();
+function ytUsed() {
+  return allDeviceIds().reduce((n, id) => n + ytItems(id).length, 0);
+}
+
+function ytSave(dev, items, now) {
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); renderYt(); return false; }
+  state.ytBy[dev] = { items };
+  clearTimeout(yt.saveTimers[dev]);
+  yt.saveTimers[dev] = setTimeout(() => {
+    delete yt.saveTimers[dev];
+    state.client.publish(`pm/dev/${dev}/yt`, JSON.stringify(state.ytBy[dev]), { qos: 1, retain: true }, (err) => toast(err ? "Nie udało się zapisać" : "Zapisano ✓"));
+  }, now ? 0 : 600);
+  return true;
+}
+
+function ytSet(dev, ch, patch, now) {
+  return ytSave(dev, ytItems(dev).map((x) => (x.ch === ch ? Object.assign({}, x, patch) : x)), now);
 }
 
 function toggleRow(name, checked, onChange) {
@@ -895,6 +913,11 @@ function toggleRow(name, checked, onChange) {
   nm.className = "row-name";
   nm.textContent = name;
   txt.appendChild(nm);
+  lab.append(txt, switchEl(checked, onChange));
+  return lab;
+}
+
+function switchEl(checked, onChange) {
   const sw = document.createElement("span");
   sw.className = "switch";
   const inp = document.createElement("input");
@@ -903,47 +926,175 @@ function toggleRow(name, checked, onChange) {
   const sl = document.createElement("span");
   sl.className = "slider";
   sw.append(inp, sl);
-  lab.append(txt, sw);
   inp.addEventListener("change", () => onChange(inp.checked));
-  return lab;
+  return sw;
 }
 
-function renderYt() {
-  const box = $("yt-box");
-  if (!box || box.contains(document.activeElement)) return;  // nie przerywaj wyboru koloru
-  box.innerHTML = "";
-  const dev = state.device;
-  if (!dev) { box.innerHTML = '<p class="note">Wybierz ekran w ustawieniach.</p>'; return; }
-  const c = ytCfg(dev);
-  const card = document.createElement("div");
-  card.className = "card stack";
-  card.appendChild(toggleRow(deviceName(dev), c.on, (on) => sendYt(dev, Object.assign(ytCfg(dev), { on }))));
-  for (const [k, name] of [["v", "Nowe filmy"], ["l", "Transmisje na żywo"]]) {
-    const row = toggleRow(name, c[k], (v) => sendYt(dev, Object.assign(ytCfg(dev), { [k]: v })));
-    if (!c.on) row.style.opacity = ".45";
-    card.appendChild(row);
-  }
-  const look = document.createElement("div");
-  look.className = "card stack";
-  const cfg = alertType("youtube");
-  const [prev, colors] = alertColorsEls(cfg);
-  const snd = alertSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; });
-  const dur = alertSelect("Czas napisu", YT_DUR, Number.isFinite(cfg.dur) ? cfg.dur : 30, (v) => { cfg.dur = +v; });
+function ytAvatar(x) {
+  const ok = /^https:\/\/[\w.-]+\.(ggpht|googleusercontent)\.com\//.test(x.img || "");
+  const el = document.createElement(ok ? "img" : "span");
+  el.className = "yt-ava";
+  if (ok) { el.src = x.img; el.alt = ""; el.referrerPolicy = "no-referrer"; } else el.textContent = (x.n || "?").trim().charAt(0).toUpperCase();
+  return el;
+}
+
+function ytSettings(dev, x) {
+  const box = document.createElement("div");
+  box.className = "stack yt-more";
+  const look = { c: x.c.slice() };
+  const [prev, colors] = alertColorsEls(look, () => ytSet(dev, x.ch, { c: look.c.slice() }));
   const test = document.createElement("button");
   test.className = "file-btn";
   test.type = "button";
   test.textContent = "Wyślij próbny alert";
-  test.addEventListener("click", () => sendTestAlert({ type: "youtube", text: `${YT_CH.n} wrzucił nowy film\nPrzykładowy tytuł filmu` }));
-  look.append(prev, colors, snd, dur, test);
-  const tag = document.createElement("p");
-  tag.className = "hint";
-  tag.style.margin = "4px 6px -4px";
-  tag.innerHTML = 'Wygląd <span class="tag" style="font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(var(--accent-rgb),.14);color:var(--accent)">oba ekrany</span>';
-  box.append(card, tag, look);
+  test.addEventListener("click", () => {
+    const c = ytItems(dev).find((i) => i.ch === x.ch);
+    if (c) sendCmd({ cmd: "alert", type: "youtube", text: `${c.n} wrzucił nowy film\nPrzykładowy tytuł filmu`, c: c.c, snd: c.snd, dur: c.dur }, "Alert wysłany ✓");
+  });
+  const del = document.createElement("button");
+  del.className = "danger";
+  del.type = "button";
+  del.textContent = "Usuń kanał";
+  del.addEventListener("click", () => {
+    if (ytSave(dev, ytItems(dev).filter((i) => i.ch !== x.ch), true)) { yt.open = null; renderYt(); }
+  });
+  box.append(
+    toggleRow("Nowe filmy", x.v, (v) => ytSet(dev, x.ch, { v }, true)),
+    toggleRow("Transmisje na żywo", x.l, (l) => ytSet(dev, x.ch, { l }, true)),
+    prev, colors,
+    alertSelect("Dźwięk", ALERT_SOUNDS, x.snd, (snd) => ytSet(dev, x.ch, { snd }, true), () => {}),
+    alertSelect("Czas napisu", YT_DUR, x.dur, (v) => ytSet(dev, x.ch, { dur: +v }, true), () => {}),
+    test, del);
+  return box;
+}
+
+function renderYt() {
+  const used = ytUsed(), dev = state.device;
+  $("yt-count").textContent = `${used}/${YT_MAX}`;
+  $("yt-dev").textContent = dev ? deviceName(dev) : "";
+  $("yt-q").disabled = $("yt-find").disabled = used >= YT_MAX;
+  $("yt-q").placeholder = used >= YT_MAX ? "Wszystkie miejsca zajęte" : "Nazwa kanału";
+  const box = $("yt-box"), act = document.activeElement;
+  // nie przerywaj wyboru koloru / z listy
+  if (box.contains(act) && (act.type === "color" || act.tagName === "SELECT")) return;
+  box.innerHTML = "";
+  const items = dev ? ytItems(dev) : [];
+  box.classList.toggle("hidden", !items.length);
+  for (const x of items) {
+    const card = document.createElement("div");
+    card.className = "card yt-card";
+    const row = document.createElement("div");
+    row.className = "yt-row";
+    const name = document.createElement("button");
+    name.type = "button";
+    name.className = "yt-name";
+    name.setAttribute("aria-expanded", yt.open === x.ch);
+    const t = document.createElement("span");
+    t.textContent = x.n;
+    const arrow = document.createElement("i");
+    arrow.textContent = "›";
+    name.append(ytAvatar(x), t, arrow);
+    name.addEventListener("click", () => { yt.open = yt.open === x.ch ? null : x.ch; renderYt(); });
+    const sw = switchEl(!!x.on, (on) => ytSet(dev, x.ch, { on }, true));
+    sw.querySelector("input").setAttribute("aria-label", x.n);
+    row.append(name, sw);
+    card.appendChild(row);
+    if (yt.open === x.ch) card.appendChild(ytSettings(dev, x));
+    box.appendChild(card);
+  }
+}
+
+// link, @nazwa albo id kanału = dokładne trafienie; zwykły tekst = wyszukiwanie po nazwie
+function ytQuery(s) {
+  let m = s.match(/(?:^|youtube\.com\/channel\/)(UC[\w-]{22})(?:$|[/?#])/);
+  if (m) return { id: m[1] };
+  m = s.match(/(?:^|youtube\.com\/)@([^/?#\s]+)/i);
+  if (m) {
+    let h = m[1];
+    try { h = decodeURIComponent(h); } catch (e) { /* zostaje jak jest */ }
+    return { h: h.slice(0, 30) };
+  }
+  return { q: s.slice(0, 30) };
+}
+
+function ytFind() {
+  const s = $("yt-q").value.trim();
+  if (!s) { toast("Wpisz nazwę kanału"); return; }
+  if (ytUsed() >= YT_MAX) { toast("Wszystkie miejsca zajęte"); return; }
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  // szuka ekran (tylko on ma klucz YouTube) - wybrany albo inny, który jest włączony
+  const ready = (id) => { const d = state.devices[id]; return d && d.online && d.yt && d.yt.key; };
+  const via = ready(state.device) ? state.device : allDeviceIds().find(ready);
+  if (!via) { toast("Żaden ekran nie jest teraz połączony"); return; }
+  $("yt-q").blur();
+  yt.rid = Math.random().toString(36).slice(2, 10);
+  ytResults(null, "Szukam…");
+  clearTimeout(yt.timer);
+  yt.timer = setTimeout(() => { yt.rid = null; ytResults(null, "Ekran nie odpowiedział. Spróbuj ponownie."); }, 25000);
+  state.client.publish(`pm/dev/${via}/cmd`, JSON.stringify(Object.assign({ cmd: "yt_find", rid: yt.rid }, ytQuery(s))), { qos: 1 });
+}
+
+function ytFound(d) {
+  if (!yt.rid || d.rid !== yt.rid) return;  // odpowiedź dla innego telefonu
+  clearTimeout(yt.timer);
+  yt.rid = null;
+  const items = Array.isArray(d.items) ? d.items : [];
+  ytResults(items, d.err === "limit" ? "Limit wyszukiwań na dziś. Wklej link do kanału." : d.err ? "Nie udało się wyszukać" : items.length ? "" : "Nie znaleziono kanału");
+}
+
+function ytSubs(n) {
+  n = +n;
+  if (!Number.isFinite(n)) return "";
+  return n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")} mln` : n >= 1e3 ? `${Math.round(n / 1e3)} tys.` : String(n);
+}
+
+function ytResults(items, note) {
+  const box = $("yt-res");
+  box.innerHTML = "";
+  if (note) {
+    const p = document.createElement("p");
+    p.className = "row-desc";
+    p.textContent = note;
+    box.appendChild(p);
+  }
+  for (const r of items || []) {
+    const row = document.createElement("div");
+    row.className = "yt-row";
+    const t = document.createElement("span");
+    t.className = "yt-found";
+    const n = document.createElement("b"), s = document.createElement("small");
+    n.textContent = r.n;
+    s.textContent = [r.h, ytSubs(r.subs)].filter(Boolean).join(" · ");
+    t.append(n, s);
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "file-btn yt-add";
+    add.textContent = "Dodaj";
+    add.addEventListener("click", () => ytAdd(r));
+    row.append(ytAvatar(r), t, add);
+    box.appendChild(row);
+  }
+}
+
+function ytAdd(r) {
+  const dev = state.device;
+  if (!dev) { toast("Najpierw wybierz ekran"); return; }
+  const items = ytItems(dev);
+  if (items.some((x) => x.ch === r.ch)) { toast("Ten kanał już jest na liście"); return; }
+  if (ytUsed() >= YT_MAX) { toast("Wszystkie miejsca zajęte"); return; }
+  const x = { ch: r.ch, n: String(r.n).slice(0, 60), on: true, v: true, l: true, c: ["#ff0000", "#ffffff"], snd: "dzwonek", dur: 30 };
+  if (r.img) x.img = r.img;
+  if (!ytSave(dev, items.concat(x), true)) return;
+  yt.open = x.ch;
+  $("yt-q").value = "";
+  ytResults(null, "");
+  renderYt();
 }
 
 function openAlerts() {
   alertsOpen = true;
+  yt.open = null;
+  ytResults(null, "");
   renderAlerts();
   renderYt();
   history.pushState({ alerts: true }, "");
@@ -1894,6 +2045,7 @@ function closeSend() {
 
 // zdarzenie z ekranu: zamknięcie wiadomości albo odpowiedź na pytanie
 function onScreenEvent(id, d) {
+  if (d && d.ev === "yt_find") { ytFound(d); return; }
   if (!d || (d.ev !== "closed" && d.ev !== "answer")) return;
   addSendLog({ ev: d.ev, a: d.a, by: d.by, dev: id, text: d.text || "" });
   if (d.ev === "answer") toast(`${deviceName(id)}: ${d.a === "tak" ? "TAK" : "NIE"} – „${d.text}”`);
@@ -2246,6 +2398,8 @@ function init() {
   // harmonogram jasności
   $("btn-schedule").addEventListener("click", openSchedule);
   $("btn-alerts").addEventListener("click", openAlerts);
+  $("yt-find").addEventListener("click", ytFind);
+  $("yt-q").addEventListener("keydown", (e) => { if (e.key === "Enter") ytFind(); });
   $("btn-alerts-back").addEventListener("click", () => history.back());  // -> popstate -> closeAlerts
   $("al-vol").addEventListener("change", () => playAlertSound(alertType("proba").snd));
   $("al-vol").addEventListener("input", (e) => { alertsCfg.vol = +e.target.value; $("al-vol-val").textContent = alertsCfg.vol ? `${alertsCfg.vol} %` : "wyciszone"; saveAlerts(); });
@@ -2262,6 +2416,8 @@ function init() {
   });
 
   // systemowy przycisk/gest "wstecz" wraca z podstron
+  // tag NFC / link zeskanowany, gdy aplikacja jest już otwarta: zmienia się tylko końcówka adresu
+  window.addEventListener("hashchange", () => { if (location.hash.length > 1) location.reload(); });
   window.addEventListener("popstate", () => {
     if (dr.open) closeDraw();
     else if (state.openId) closePulpit();
