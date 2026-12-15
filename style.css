@@ -181,6 +181,9 @@ h2 .tag {
 .row-toggle { display: flex; align-items: center; gap: 12px; cursor: pointer; min-height: 36px; }
 .row-toggle > span:first-child { flex: 1; display: flex; flex-direction: column; }
 .row-name { font-weight: 600; }
+.row-toggle > label.row-name { flex: 1; cursor: pointer; }
+.sec { display: flex; align-items: center; gap: 5px; flex: none; color: var(--muted); font-size: 14px; }
+.sec input { width: 58px; height: 36px; padding: 0 4px; text-align: center; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: 16px; }
 .row-desc { color: var(--muted); font-size: 13px; margin: 0; }
 
 .switch { position: relative; width: 50px; height: 30px; flex: none; }
