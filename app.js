@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.5.0";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.5.1";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -1740,25 +1740,24 @@ function loadPhoto(file) {
     photoBase = ctx.getImageData(0, 0, 64, 64);  // oryginał 64x64 - suwaki liczą zawsze od niego
     processPhoto();
     $("photo-preview-wrap").classList.remove("hidden");
-    $("btn-photo-send").disabled = false;
+    $("btn-photo-send").disabled = $("sd-ph-send").disabled = false;
   };
   img.onerror = () => { URL.revokeObjectURL(url); toast("Nie udało się otworzyć zdjęcia"); };
   img.src = url;
 }
 
-// Zdjęcie jest wspólne: trafia na wszystkie ekrany naraz
-function sendPhoto() {
+// Z pulpitu "Zdjęcie": na wszystkie ekrany; z "Wyślij na ekran": na wybrany albo oba
+function sendPhoto(ids, btn) {
   if (!photoBytes) return;
   if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
-  $("btn-photo-send").disabled = true;
-  const ids = allDeviceIds();
+  btn.disabled = true;
   let left = ids.length, failed = 0;
   for (const id of ids) {
     state.client.publish(`pm/dev/${id}/image`, photoBytes, { qos: 1 }, (err) => {
       if (err) failed++;
       if (--left === 0) {
-        $("btn-photo-send").disabled = false;
-        toast(failed ? "Nie udało się wysłać na wszystkie ekrany" : "Zdjęcie wysłane na ekrany ✓");
+        btn.disabled = false;
+        toast(failed ? "Nie udało się wysłać" : "Zdjęcie wysłane ✓");
       }
     });
   }
@@ -1860,9 +1859,14 @@ function renderSendPreview() {
 }
 
 function renderSendKind() {
-  const q = sendCfg.kind === "q";
-  $("sd-kind-msg").classList.toggle("on", !q);
+  const q = sendCfg.kind === "q", photo = sendCfg.kind === "photo";
+  $("sd-kind-msg").classList.toggle("on", !q && !photo);
   $("sd-kind-q").classList.toggle("on", q);
+  $("sd-kind-photo").classList.toggle("on", photo);
+  $("sd-photo-box").classList.toggle("hidden", !photo);
+  $("sd-form").classList.toggle("hidden", photo);
+  // ten sam edytor zdjęcia co na pulpicie "Zdjęcie" (jeden element, przenoszony tu na czas wysyłania)
+  if (sendOpen) $("sd-photo-slot").appendChild($("photo-editor"));
   $("sd-q-box").classList.toggle("hidden", !q);
   $("sd-notify-name").textContent = q ? "Powiadom o odpowiedzi" : "Powiadom, gdy zamknie";
   for (const k of ["yes", "no"]) {
@@ -1996,6 +2000,12 @@ function setupSend() {
   const upd = (fn) => (e) => { fn(e.target.value); saveSendCfg(); renderSendKind(); renderSendPreview(); };
   $("sd-kind-msg").addEventListener("click", () => { sendCfg.kind = "msg"; saveSendCfg(); renderSendKind(); });
   $("sd-kind-q").addEventListener("click", () => { sendCfg.kind = "q"; saveSendCfg(); renderSendKind(); });
+  $("sd-kind-photo").addEventListener("click", () => { sendCfg.kind = "photo"; saveSendCfg(); renderSendKind(); });
+  $("sd-kind-draw").addEventListener("click", () => openDraw("full"));  // "wstecz" wraca tutaj
+  $("sd-ph-send").addEventListener("click", (e) => {
+    const t = $("sd-ph-target").value;
+    sendPhoto(t === "all" ? allDeviceIds() : [t], e.currentTarget);
+  });
   $("sd-text").addEventListener("input", upd((v) => { sendCfg.text = v; }));
   $("sd-tc").addEventListener("input", upd((v) => { sendCfg.tc = v; }));
   $("sd-c1").addEventListener("input", upd((v) => { sendCfg.c[0] = v; }));
@@ -2033,6 +2043,7 @@ function setupSend() {
 function openSend() {
   sendOpen = true;
   $("sd-target").value = "";
+  fillSelect($("sd-ph-target"), [["all", "Oba ekrany"], ...allDeviceIds().map((id) => [id, deviceName(id)])], $("sd-ph-target").value || "all");
   renderSend();
   history.pushState({ send: true }, "");
   show("view-send");
@@ -2040,6 +2051,7 @@ function openSend() {
 
 function closeSend() {
   sendOpen = false;
+  $("photo-home").appendChild($("photo-editor"));
   show("view-main");
 }
 
@@ -2254,7 +2266,7 @@ function openDraw(mode) {
 
 function closeDraw() {
   dr.open = false;
-  show(state.openId ? "view-pulpit" : "view-main");
+  show(state.openId ? "view-pulpit" : sendOpen ? "view-send" : "view-main");
 }
 
 function publishDrawing(payload, okText) {
@@ -2382,7 +2394,7 @@ function init() {
     if (e.target.files && e.target.files[0]) loadPhoto(e.target.files[0]);
     e.target.value = "";
   });
-  $("btn-photo-send").addEventListener("click", sendPhoto);
+  $("btn-photo-send").addEventListener("click", (e) => sendPhoto(allDeviceIds(), e.currentTarget));
   setupPhotoAdjust();
   setupDraw();
   setupPogoda();
