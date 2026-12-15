@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.6.0";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.6.1";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -658,7 +658,9 @@ function openSchedule() {
 // Ustawienia → Alerty: ogólne i próbny alert. Kanały YouTube i drużyny: kategoria "Alerty" na stronie głównej.
 const ALERT_TEST = { c: ["#ff0000", "#0040ff"], snd: "gwizdek", p: "", text: "Start meczu Polska - Japonia" };
 const ALERT_SOUNDS = [["gwizdek", "Gwizdek"], ["dzwonek", "Dzwonek"], ["pip", "Pip"], ["podwojny", "Podwójny pip"],
-  ["melodia", "Melodia"], ["alarm", "Alarm"], ["brak", "Bez dźwięku"]];
+  ["melodia", "Melodia"], ["moneta", "Moneta"], ["harfa", "Harfa"], ["fanfara", "Fanfara"], ["kukulka", "Kukułka"],
+  ["ptaszek", "Ptaszek"], ["telefon", "Telefon"], ["laser", "Laser"], ["syrena", "Syrena"], ["alarm", "Alarm"], ["brak", "Bez dźwięku"]];
+const ALERT_FX = [["pasy", "Pasy"], ["waz", "Wąż"], ["miganie", "Miganie"], ["puls", "Pulsowanie"], ["iskry", "Iskry"], ["tecza", "Tęcza"]];
 const ALERT_PULPITS = [["", "Nic"], ["zegar", "Zegar"], ["wynik", "Wynik"], ["pogoda", "Pogoda"],
   ["odliczanie", "Odliczanie"], ["zdjecie", "Zdjęcie"]];
 let alertsCfg = null, alertsOpen = false, alertsTimer = null;
@@ -669,6 +671,7 @@ const ALERT_DEFAULTS = {
   odliczanie: { c: ["#ffd000", "#a040ff"], snd: "melodia", p: "odliczanie" },
   mecz: { c: ["#ff0000", "#0040ff"], snd: "gwizdek", p: "wynik" },
   youtube: { c: ["#ff0000", "#ffffff"], snd: "dzwonek", p: "", dur: 30 },
+  wyslane: { c: ["#ffffff", "#ffffff"], snd: "moneta", p: "" },  // sam dźwięk: zdjęcie, rysunek, napis na zegarze
 };
 
 // Zachowuje wszystkie rodzaje z serwera (każda zakładka zmienia tylko swój)
@@ -682,6 +685,7 @@ function normAlerts(d) {
       c: Array.isArray(x.c) && x.c.length === 2 ? x.c.slice() : def.c.slice(),
       snd: typeof x.snd === "string" ? x.snd : def.snd,
       p: typeof x.p === "string" ? x.p : def.p,
+      fx: typeof x.fx === "string" ? x.fx : "pasy",
     };
     if (Number.isFinite(x.dur)) types[id].dur = x.dur;  // własny czas napisu (0 = do zamknięcia)
     else if (def.dur !== undefined) types[id].dur = def.dur;
@@ -695,11 +699,57 @@ function alertType(id) {
   return alertsCfg.types[id];
 }
 
+// ---------- podgląd efektu ramki (ten sam wzór co na ekranie: fx_color w alerts.c) ----------
+const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+function fxColor(fx, c, p, x, y, t) {
+  const a = c[0], b = c[1];
+  switch (fx) {
+    case "waz": return ((p - t * 4) & 127) >= 80 ? a : b;
+    case "miganie": return (Math.floor(t / 6) & 1) ? b : a;
+    case "puls": {
+      const k = (t * 16) & 511, m = (k < 256 ? k : 512 - k) / 256;
+      return a.map((v, i) => v + (b[i] - v) * m);
+    }
+    case "iskry": {
+      let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(t >> 1, 2246822519)) >>> 0;
+      h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+      return ((h >>> 16) & 7) < 2 ? a : b.map((v) => v * 80 / 256);
+    }
+    case "tecza": {
+      const r = ((p - t * 6) & 255) * 6, f = r & 255;
+      return [[255, f, 0], [255 - f, 255, 0], [0, 255, f], [0, 255 - f, 255], [f, 0, 255], [255, 0, 255 - f]][r >> 8];
+    }
+    default: return (Math.floor((x + y + t) / 4) & 1) ? a : b;
+  }
+}
+
+// cv._look = obiekt z polami c i fx (czytany na bieżąco); ring = ramka dookoła, inaczej sam pasek
+function fxPaint(cv, t) {
+  const ctx = cv.getContext("2d"), w = cv.width, h = cv.height, img = ctx.createImageData(w, h);
+  const c = cv._look.c.map(hexRgb), ring = cv._ring, len = 2 * (w + h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (ring && x && y && x < w - 1 && y < h - 1) continue;
+    const p = !ring ? x * 2 : Math.floor((y === 0 ? x : x === w - 1 ? w + y : y === h - 1 ? 2 * w + h - 1 - x : len - 1 - y) * 256 / len);
+    const o = (y * w + x) * 4;
+    img.data.set(fxColor(cv._look.fx, c, p, x, y, t), o);
+    img.data[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+let fxT = 0;
+setInterval(() => {  // co 90 ms, jak na ekranie; tylko widoczne podglądy
+  if (document.hidden) return;
+  fxT++;
+  for (const cv of document.querySelectorAll("canvas.fx-cv")) if (cv._look && cv.offsetParent) fxPaint(cv, fxT);
+}, 90);
+
 // pasek podglądu + dwa kolory (zmiana zapisuje się sama)
 function alertColorsEls(cfg, save = saveAlerts) {
-  const prev = document.createElement("div");
-  prev.className = "al-preview";
-  const paint = () => { prev.style.background = `repeating-linear-gradient(45deg, ${cfg.c[0]} 0 8px, ${cfg.c[1]} 8px 16px)`; };
+  const prev = document.createElement("canvas");
+  prev.className = "al-preview fx-cv";
+  prev.width = 64; prev.height = 2;
+  prev._look = cfg;
+  const paint = () => fxPaint(prev, fxT);
   paint();
   const colors = document.createElement("div");
   colors.className = "al-colors";
@@ -725,6 +775,14 @@ const SOUND_SEQ = {
   melodia: [[523, 120], [659, 120], [784, 120], [1047, 300, 0, 1]],
   gwizdek: [[2800, 180, 28], [0, 120], [2800, 180, 28], [0, 120], [2800, 550, 28]],
   alarm: [[900, 150], [700, 150], [900, 150], [700, 150], [900, 150], [700, 150], [900, 150], [700, 150]],
+  moneta: [[988, 90], [1319, 420, 0, 1]],
+  harfa: [[523, 90, 0, 1], [659, 90, 0, 1], [784, 90, 0, 1], [1047, 90, 0, 1], [1319, 90, 0, 1], [1568, 450, 0, 1]],
+  fanfara: [[784, 110], [0, 30], [784, 110], [0, 30], [784, 110], [0, 30], [1047, 260], [880, 130], [1047, 500, 0, 1]],
+  kukulka: [[784, 250], [659, 400, 0, 1], [0, 200], [784, 250], [659, 400, 0, 1]],
+  ptaszek: [[2600, 70], [3100, 70], [2600, 70], [3100, 70], [0, 120], [2900, 60], [3400, 60], [2900, 60], [3400, 160, 0, 1]],
+  telefon: [[1400, 450, 22], [0, 250], [1400, 450, 22]],
+  laser: [2400, 2000, 1650, 1350, 1100, 900, 700, 500, 0, 2400, 2000, 1650, 1350, 1100, 900, 700, 500].map((f) => [f, f ? 35 : 60]),
+  syrena: [600, 700, 800, 900, 1000, 900, 800, 700, 600, 700, 800, 900, 1000, 900, 800, 700].map((f) => [f, 70]),
 };
 let previewAudio = null, previewUrl = null;
 
@@ -775,6 +833,10 @@ function playAlertSound(name) {
     console.warn("audio", e);
     toast("Nie udało się zagrać dźwięku");
   }
+}
+
+function fxSelect(look, onChange = () => {}, save = saveAlerts) {
+  return alertSelect("Efekt", ALERT_FX, look.fx || "pasy", (v) => { look.fx = v; onChange(v); }, save);
 }
 
 function alertSelect(label, opts, val, onChange, save = saveAlerts) {
@@ -842,7 +904,7 @@ function renderAlertsPending() {
 // Rodzaje do wypróbowania na wybranym ekranie: [klucz, nazwa, komenda] (własny = null)
 function testKinds(dev) {
   const cd = (state.countdown && state.countdown.title) || "";
-  const look = (a) => ({ c: a.c, snd: a.snd, dur: a.dur });
+  const look = (a) => ({ c: a.c, snd: a.snd, dur: a.dur, fx: a.fx || "pasy" });
   return [["", "Własny", null],
     ...ytItems(dev).map((x) => [`yt:${x.ch}`, x.n, Object.assign({ type: "youtube", text: `${x.n} wrzucił nowy film\nPrzykładowy tytuł filmu` }, look(x))]),
     ...teamCfg(dev).teams.map((t) => [`tm:${t.id}`, t.n, Object.assign({ type: "mecz", text: `GOL! ${t.n} 1:0`, pulpit: `wynik:${t.id}` }, look(teamAl(dev, t)))]),
@@ -856,6 +918,10 @@ function renderAlerts() {
   $("al-vol").value = a.vol; $("al-vol-val").textContent = a.vol ? `${a.vol} %` : "wyciszone";
   $("al-dur").value = a.dur; $("al-dur-val").textContent = `${a.dur} s`;
   renderAlertsPending();
+  const recv = alertType("wyslane");
+  if (!$("al-recv").contains(document.activeElement)) {
+    $("al-recv").replaceChildren(alertSelect("Zdjęcie, rysunek", ALERT_SOUNDS, recv.snd, (v) => { alertType("wyslane").snd = v; }));
+  }
   const box = $("al-types"), act = document.activeElement;
   if (box.contains(act) && (act.type === "color" || act.type === "text")) return;  // nie przerywaj pisania / wyboru koloru
   const cfg = alertType("proba"), dev = testSel.dev || state.device;
@@ -876,7 +942,7 @@ function renderAlerts() {
     txt.value = localStorage.getItem("pm_alert_text") || ALERT_TEST.text;
     txt.addEventListener("input", () => localStorage.setItem("pm_alert_text", txt.value));
     const [prev, colors] = alertColorsEls(cfg);
-    card.append(txt, prev, colors,
+    card.append(txt, prev, colors, fxSelect(cfg),
       alertSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; }),
       alertSelect("Potem pokaż", ALERT_PULPITS, cfg.p, (v) => { cfg.p = v; }));
   }
@@ -899,7 +965,7 @@ function renderAlerts() {
 }
 
 // ---------- alerty z kanałów YouTube ----------
-// Kanały osobno dla ekranu: pm/dev/<id>/yt (retained) {"items":[{ch,n,h,img,on,v,l,c,snd,dur}]}.
+// Kanały osobno dla ekranu: pm/dev/<id>/yt (retained) {"items":[{ch,n,h,img,on,v,l,c,snd,fx,dur}]}.
 // Limit YouTube jest wspólny dla wszystkich ekranów, więc miejsca liczymy razem.
 const YT_MAX = 10;
 const YT_DUR = [[10, "10 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [0, "Do zamknięcia"]];
@@ -968,7 +1034,7 @@ function ytAvatar(x) {
 function ytSettings(dev, x) {
   const box = document.createElement("div");
   box.className = "stack yt-more";
-  const look = { c: x.c.slice() };
+  const look = { c: x.c.slice(), fx: x.fx };
   const [prev, colors] = alertColorsEls(look, () => ytSet(dev, x.ch, { c: look.c.slice() }));
   const del = document.createElement("button");
   del.className = "danger";
@@ -981,6 +1047,7 @@ function ytSettings(dev, x) {
     toggleRow("Nowe filmy", x.v, (v) => ytSet(dev, x.ch, { v }, true)),
     toggleRow("Transmisje na żywo", x.l, (l) => ytSet(dev, x.ch, { l }, true)),
     prev, colors,
+    fxSelect(look, (fx) => ytSet(dev, x.ch, { fx }, true), () => {}),
     alertSelect("Dźwięk", ALERT_SOUNDS, x.snd, (snd) => ytSet(dev, x.ch, { snd }, true), () => {}),
     alertSelect("Czas napisu", YT_DUR, x.dur, (v) => ytSet(dev, x.ch, { dur: +v }, true), () => {}),
     del);
@@ -1130,7 +1197,7 @@ function teamCfg(dev) {
 function teamAl(dev, t) {
   const g = teamCfg(dev).al, a = alertType("mecz");
   return Object.assign({ on: true, start: g.start !== false, goal: g.goal !== false, end: g.end !== false,
-    c: a.c.slice(), snd: a.snd, dur: Number.isFinite(a.dur) ? a.dur : alertsCfg.dur }, t.al || {});
+    c: a.c.slice(), snd: a.snd, fx: a.fx || "pasy", dur: Number.isFinite(a.dur) ? a.dur : alertsCfg.dur }, t.al || {});
 }
 
 function teamSet(dev, id, patch, now) {
@@ -1147,12 +1214,13 @@ function teamSet(dev, id, patch, now) {
 function teamSettings(dev, t) {
   const box = document.createElement("div");
   box.className = "stack yt-more";
-  const al = teamAl(dev, t), look = { c: al.c.slice() };
+  const al = teamAl(dev, t), look = { c: al.c.slice(), fx: al.fx };
   const [prev, colors] = alertColorsEls(look, () => teamSet(dev, t.id, { c: look.c.slice() }));
   const durs = YT_DUR.some(([v]) => v === al.dur) ? YT_DUR : [[al.dur, `${al.dur} s`], ...YT_DUR];
   box.append(
     ...[["start", "Start meczu"], ["goal", "Gol"], ["end", "Koniec meczu"]].map(([k, name]) => toggleRow(name, al[k], (v) => teamSet(dev, t.id, { [k]: v }, true))),
     prev, colors,
+    fxSelect(look, (fx) => teamSet(dev, t.id, { fx }, true), () => {}),
     alertSelect("Dźwięk", ALERT_SOUNDS, al.snd, (snd) => teamSet(dev, t.id, { snd }, true), () => {}),
     alertSelect("Czas napisu", durs, al.dur, (v) => teamSet(dev, t.id, { dur: +v }, true), () => {}));
   return box;
@@ -1519,7 +1587,7 @@ function renderCdAlertStyle() {
   box.innerHTML = "";
   const [prev, colors] = alertColorsEls(cfg);
   const snd = alertSelect("Dźwięk", ALERT_SOUNDS, cfg.snd, (v) => { cfg.snd = v; });
-  box.append(prev, colors, snd);
+  box.append(prev, colors, fxSelect(cfg), snd);
 }
 
 function renderCdAlerts() {
@@ -1880,7 +1948,7 @@ const SEND_KEY = "pm_send", SEND_LOG_KEY = "pm_send_log";
 let sendCfg = null, sendOpen = false;
 
 function sendDefaults() {
-  return { kind: "msg", text: "", tc: "#ffffff", c: ["#ff40a0", "#ffffff"], snd: "dzwonek", dur: 0, rep: 0, notify: false,
+  return { kind: "msg", text: "", tc: "#ffffff", c: ["#ff40a0", "#ffffff"], snd: "dzwonek", fx: "pasy", dur: 0, rep: 0, notify: false,
     yes: { a: "tekst", t: "Super!", m: 0 }, no: { a: "znowu", t: "", m: 15 } };
 }
 function loadSendCfg() {
@@ -1909,7 +1977,8 @@ function otherDevice() {
 function renderSendPreview() {
   const c = sendCfg;
   const p = $("sd-preview");
-  p.style.background = `linear-gradient(#000, #000) padding-box, repeating-linear-gradient(45deg, ${c.c[0]} 0 8px, ${c.c[1]} 8px 16px) border-box`;
+  $("sd-fx-cv")._look = c; $("sd-fx-cv")._ring = true;
+  fxPaint($("sd-fx-cv"), fxT);
   p.style.color = c.tc;
   $("sd-preview-text").textContent = $("sd-text").value || "Treść";
 }
@@ -1990,6 +2059,7 @@ function renderSend() {
   $("sd-text").value = c.text;
   $("sd-tc").value = c.tc; $("sd-c1").value = c.c[0]; $("sd-c2").value = c.c[1];
   fillSelect($("sd-snd"), ALERT_SOUNDS, c.snd);
+  fillSelect($("sd-fx"), ALERT_FX, c.fx);
   fillSelect($("sd-rep"), SEND_REP, c.rep);
   fillSelect($("sd-dur"), SEND_DUR, c.dur);
   for (const k of ["yes", "no"]) {
@@ -2039,7 +2109,7 @@ async function sendToScreen() {
   const target = $("sd-target").value;
   const q = c.kind === "q";
   const obj = { cmd: "msg", id: Math.random().toString(36).slice(2, 10), tn: deviceName(target), text, tc: c.tc, c: c.c.slice(),
-    snd: c.snd, dur: +c.dur, rep: +c.rep, q };
+    snd: c.snd, fx: c.fx, dur: +c.dur, rep: +c.rep, q };
   if (q) for (const k of ["yes", "no"]) obj[k] = { a: c[k].a, t: c[k].t, m: +c[k].m };
   if (c.notify) {
     try { obj.push = await pushSubscription(); } catch (e) { toast(pushErrorText(e)); }
@@ -2067,6 +2137,7 @@ function setupSend() {
   $("sd-c1").addEventListener("input", upd((v) => { sendCfg.c[0] = v; }));
   $("sd-c2").addEventListener("input", upd((v) => { sendCfg.c[1] = v; }));
   $("sd-snd").addEventListener("change", upd((v) => { sendCfg.snd = v; playAlertSound(v); }));
+  $("sd-fx").addEventListener("change", upd((v) => { sendCfg.fx = v; }));
   $("sd-play").addEventListener("click", (e) => { e.preventDefault(); playAlertSound($("sd-snd").value); });
   $("sd-rep").addEventListener("change", upd((v) => { sendCfg.rep = +v; }));
   $("sd-dur").addEventListener("change", upd((v) => { sendCfg.dur = +v; }));
