@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.6.1";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.6.2";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -244,6 +244,7 @@ function connect(acc) {
       if (id === state.device && state.openId === "zegar") renderUnder();
       if (dr.open) renderDrawDelete();
       if (id === state.device && state.openId === "pogoda") fillPogoda();
+      if (id === state.device && state.openId === "zdjecie") fillVivid();
     } else if (what === "pulpits" && id === state.device) {
       applyConfig(data);
     }
@@ -1360,6 +1361,22 @@ function renderSwatches(boxId, current, onPick, live) {
   box.appendChild(colorPicker(box.dataset.label || "Kolor", current, onPick, live));
 }
 
+// "Mniej bieli" w zdjęciach i rysunkach: liczy to ekran (vivid.c), więc działa też na już wysłane
+let vividAt = 0;  // zaraz po zmianie nie cofaj suwaka starszym statusem
+function fillVivid() {
+  if (Date.now() - vividAt < 3000) return;
+  const v = (state.devices[state.device] || {}).vivid;
+  $("vivid").value = Number.isFinite(v) ? v : 50;
+  $("vivid-val").textContent = `${$("vivid").value}%`;
+}
+function sendVivid() {
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  vividAt = Date.now();
+  const value = +$("vivid").value;
+  for (const id of allDeviceIds()) state.client.publish(`pm/dev/${id}/cmd`, JSON.stringify({ cmd: "vivid", value }), { qos: 1 });
+  toast("Zapisano ✓");
+}
+
 let msgColor = "#ffffff";
 function fillZegar(withText = true) {
   const t = state.sharedText || {};
@@ -1423,6 +1440,7 @@ function openPulpit(id) {
   $("pulpit-on").checked = it.on;
   for (const el of document.querySelectorAll(".opts")) el.classList.toggle("hidden", el.dataset.for !== id);
   if (id === "zegar") fillZegar();
+  if (id === "zdjecie") fillVivid();
   if (id === "pogoda") fillPogoda();
   if (id === "odliczanie") fillOdliczanie();
   if (id === "wynik") fillWynik();
@@ -2530,6 +2548,8 @@ function init() {
   setupSend();
   $("btn-wifi-add").addEventListener("click", () => addWifi(false));
   $("btn-wifi-add-all").addEventListener("click", () => addWifi(true));
+  $("vivid").addEventListener("input", (e) => { vividAt = Date.now(); $("vivid-val").textContent = `${e.target.value}%`; });
+  $("vivid").addEventListener("change", sendVivid);
   $("btn-photo-delete").addEventListener("click", () => {
     if (!confirm("Usunąć zdjęcie ze wszystkich ekranów?")) return;
     cmdAll({ cmd: "photo_delete" }, "Zdjęcie usunięte z ekranów ✓");
