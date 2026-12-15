@@ -237,6 +237,7 @@
           <span class="slider-head"><span>Czas napisu</span><span id="al-dur-val"></span></span>
           <input type="range" id="al-dur" min="3" max="30" step="1">
         </label>
+        <div id="al-recv"></div>
         <p class="row-desc" id="al-pending"></p>
       </div>
       <h2>Próbny alert</h2>
@@ -305,12 +306,13 @@
       <div class="card stack">
         <label class="field"><span>Do</span><select id="sd-target" class="text-in"></select></label>
         <input id="sd-text" class="text-in" type="text" maxlength="90" placeholder="Treść">
-        <div id="sd-preview" class="sd-preview"><span id="sd-preview-text"></span></div>
+        <div id="sd-preview" class="sd-preview"><canvas id="sd-fx-cv" class="fx-cv" width="64" height="14"></canvas><span id="sd-preview-text"></span></div>
         <div class="al-colors">
           <label class="al-color">Tekst <input type="color" id="sd-tc"></label>
           <label class="al-color">Ramka 1 <input type="color" id="sd-c1"></label>
           <label class="al-color">Ramka 2 <input type="color" id="sd-c2"></label>
         </div>
+        <label class="field"><span>Efekt</span><select id="sd-fx" class="text-in"></select></label>
         <label class="field"><span>Dźwięk</span>
           <span class="al-sound-row"><select id="sd-snd" class="text-in"></select><button type="button" id="sd-play" class="file-btn al-play" aria-label="Posłuchaj">▶</button></span>
         </label>
