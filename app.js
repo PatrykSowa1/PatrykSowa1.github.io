@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.6.2";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.6.3";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -1010,6 +1010,13 @@ function toggleRow(name, checked, onChange) {
   lab.append(txt, switchEl(checked, onChange));
   return lab;
 }
+
+// Tapnięcie w dowolne miejsce przełącznika go przełącza (Safari potrafi zmniejszyć niewidoczne pole dotyku).
+// W wierszach będących etykietą (label) robi to już sama przeglądarka.
+document.addEventListener("click", (e) => {
+  const sw = e.target.closest && e.target.closest(".switch");
+  if (sw && e.target.tagName !== "INPUT" && !sw.closest("label")) sw.querySelector("input").click();
+});
 
 function switchEl(checked, onChange) {
   const sw = document.createElement("span");
