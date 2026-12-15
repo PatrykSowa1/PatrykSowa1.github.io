@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.4.0";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.4.1";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -1041,18 +1041,32 @@ function fillZegar(withText = true) {
 }
 
 // co ekran pokazuje pod zegarem, gdy nie ma wiadomości (bit 1 = pogoda, bit 2 = mecz na żywo)
+// Pod zegarem na zmianę: [klucz, bit w statusie, miejsce w under_s]
+const UNDER = [["w", 1, 0], ["m", 2, 1], ["d", 4, 2]];
+function underSec(d, i) { return Array.isArray(d.under_s) && d.under_s[i] >= 1 ? d.under_s[i] : 10; }
 function renderUnder() {
   const d = state.devices[state.device] || {};
   const u = Number.isFinite(d.under) ? d.under : 0;
-  $("under-w").checked = !!(u & 1);
-  $("under-m").checked = !!(u & 2);
+  for (const [k, bit, i] of UNDER) {
+    $("under-" + k).checked = !!(u & bit);
+    const s = $(`under-${k}s`);
+    if (document.activeElement !== s) s.value = underSec(d, i);  // nie nadpisuj w trakcie wpisywania
+  }
 }
-
 function sendUnder() {
-  const w = $("under-w").checked, m = $("under-m").checked;
-  const d = state.devices[state.device];
-  if (d) d.under = (w ? 1 : 0) | (m ? 2 : 0);
-  sendCmd({ cmd: "under", w, m }, w || m ? "Zapisano ✓" : "Pod zegarem pusto");
+  const d = state.devices[state.device] || {};
+  const cmd = { cmd: "under" }, secs = [];
+  let under = 0;
+  for (const [k, bit, i] of UNDER) {
+    const s = $(`under-${k}s`), n = parseInt(s.value, 10);
+    secs[i] = n >= 1 ? Math.min(n, 3600) : underSec(d, i);
+    s.value = secs[i];
+    cmd[k] = $("under-" + k).checked;
+    cmd[k + "s"] = secs[i];
+    if (cmd[k]) under |= bit;
+  }
+  if (state.connected) { d.under = under; d.under_s = secs; }
+  sendCmd(cmd, under ? "Zapisano ✓" : "Pod zegarem pusto");
 }
 
 function sendClockColor(c) {
@@ -1854,8 +1868,13 @@ function setupSend() {
     }
   });
   $("sd-send").addEventListener("click", sendToScreen);
-  $("under-w").addEventListener("change", sendUnder);
-  $("under-m").addEventListener("change", sendUnder);
+  for (const [k] of UNDER) {
+    const s = $(`under-${k}s`);
+    $("under-" + k).addEventListener("change", sendUnder);
+    s.addEventListener("change", sendUnder);
+    s.addEventListener("focus", () => s.select());
+    s.addEventListener("keydown", (e) => { if (e.key === "Enter") s.blur(); });
+  }
   $("btn-send").addEventListener("click", openSend);
   $("btn-send-back").addEventListener("click", () => history.back());  // -> popstate -> closeSend
 }
@@ -2088,6 +2107,10 @@ function publishDrawing(payload, okText) {
   let left = ids.length, failed = 0;
   $("dr-send").disabled = true;
   for (const id of ids) {
+    const u = (state.devices[id] || {}).under;
+    if (under && payload !== "0" && Number.isFinite(u) && !(u & 4)) {  // "Rysunek" wyłączony – włącz
+      state.client.publish(`pm/dev/${id}/cmd`, JSON.stringify({ cmd: "under", d: true }), { qos: 1 });
+    }
     state.client.publish(`pm/dev/${id}/${under ? "under_img" : "image"}`, payload, { qos: 1, retain: under }, (err) => {
       if (err) failed++;
       if (--left) return;
