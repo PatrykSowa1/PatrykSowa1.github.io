@@ -1,7 +1,7 @@
 {
-  "name": "Pixel Messenger",
-  "short_name": "Pixel",
-  "description": "Sterowanie ekranami Pixel Messenger",
+  "name": "3.14-xel",
+  "short_name": "3.14-xel",
+  "description": "Sterowanie ekranami 3.14-xel",
   "lang": "pl",
   "scope": "./",
   "display": "standalone",
