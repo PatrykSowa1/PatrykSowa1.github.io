@@ -1,7 +1,7 @@
 {
-  "name": "3.14-xel",
-  "short_name": "3.14-xel",
-  "description": "Sterowanie ekranami 3.14-xel",
+  "name": "PIXEL",
+  "short_name": "PIXEL",
+  "description": "Sterowanie ekranami PIXEL",
   "lang": "pl",
   "scope": "./",
   "display": "standalone",
