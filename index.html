@@ -75,10 +75,15 @@
         </div>
         <h2>Pod zegarem, gdy nie ma wiadomości</h2>
         <div class="card stack">
-          <label class="row-toggle"><span><span class="row-name">Pogoda</span></span>
-            <span class="switch"><input type="checkbox" id="under-w"><span class="slider"></span></span></label>
-          <label class="row-toggle"><span><span class="row-name">Wynik meczu na żywo</span></span>
-            <span class="switch"><input type="checkbox" id="under-m"><span class="slider"></span></span></label>
+          <div class="row-toggle"><label class="row-name" for="under-d">Rysunek</label>
+            <label class="sec"><input type="text" inputmode="numeric" maxlength="4" id="under-ds" aria-label="Rysunek – sekundy">s</label>
+            <span class="switch"><input type="checkbox" id="under-d"><span class="slider"></span></span></div>
+          <div class="row-toggle"><label class="row-name" for="under-m">Wynik meczu na żywo</label>
+            <label class="sec"><input type="text" inputmode="numeric" maxlength="4" id="under-ms" aria-label="Wynik meczu na żywo – sekundy">s</label>
+            <span class="switch"><input type="checkbox" id="under-m"><span class="slider"></span></span></div>
+          <div class="row-toggle"><label class="row-name" for="under-w">Pogoda</label>
+            <label class="sec"><input type="text" inputmode="numeric" maxlength="4" id="under-ws" aria-label="Pogoda – sekundy">s</label>
+            <span class="switch"><input type="checkbox" id="under-w"><span class="slider"></span></span></div>
           <button id="btn-draw-under" class="file-btn" type="button">Narysuj</button>
         </div>
       </div>
