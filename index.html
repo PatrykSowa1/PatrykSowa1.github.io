@@ -22,7 +22,7 @@
         <p class="sub"><span id="dev-dot" class="dot"></span><span id="dev-name">—</span></p>
         <p class="sub-other" id="other-info"></p>
       </div>
-      <button id="btn-send" class="icon-btn" aria-label="Wyślij wiadomość na ekran">
+      <button id="btn-send" class="icon-btn" aria-label="Wyślij na ekran">
         <svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path fill="currentColor" d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>
       </button>
       <button id="btn-settings" class="icon-btn" aria-label="Ustawienia">
@@ -108,11 +108,12 @@
       <div class="opts hidden" data-for="zdjecie">
         <h2>Zdjęcie <span class="tag">oba ekrany</span></h2>
         <div class="card stack">
+          <button id="btn-draw-full" class="file-btn" type="button">Narysuj</button>
+          <div id="photo-home"><div id="photo-editor" class="stack"><!-- przenoszone też do "Wyślij na ekran" -->
           <label class="file-btn">
             <input type="file" id="photo-file" accept="image/*">
             <span>Wybierz zdjęcie z telefonu</span>
           </label>
-          <button id="btn-draw-full" class="file-btn" type="button">Narysuj</button>
           <div id="photo-preview-wrap" class="preview-wrap hidden">
             <canvas id="photo-preview" width="320" height="320"></canvas>
             <button id="btn-photo-adjust" class="file-btn" type="button">Dostosuj obraz ▾</button>
@@ -140,6 +141,7 @@
               <button id="btn-photo-reset" class="file-btn" type="button">Przywróć domyślne</button>
             </div>
           </div>
+          </div></div>
           <button id="btn-photo-send" class="primary" disabled>Wyślij</button>
           <button id="btn-photo-delete" class="danger">Usuń zdjęcie z ekranów</button>
         </div>
@@ -240,10 +242,18 @@
       <span class="icon-btn spacer"></span>
     </header>
     <main class="content">
-      <div class="seg-row">
+      <div class="seg-row sd-kinds">
         <button type="button" id="sd-kind-msg" class="seg-btn">Wiadomość</button>
         <button type="button" id="sd-kind-q" class="seg-btn">Pytanie</button>
+        <button type="button" id="sd-kind-photo" class="seg-btn">Zdjęcie</button>
+        <button type="button" id="sd-kind-draw" class="seg-btn">Rysunek</button>
       </div>
+      <div id="sd-photo-box" class="card stack hidden">
+        <label class="field"><span>Do</span><select id="sd-ph-target" class="text-in"></select></label>
+        <div id="sd-photo-slot"></div>
+        <button id="sd-ph-send" class="primary" type="button" disabled>Wyślij</button>
+      </div>
+      <div id="sd-form">
       <div class="card stack">
         <label class="field"><span>Do</span><select id="sd-target" class="text-in"></select></label>
         <input id="sd-text" class="text-in" type="text" maxlength="90" placeholder="Treść">
@@ -276,6 +286,7 @@
         </label>
       </div>
       <button id="sd-send" class="primary sd-send">Wyślij</button>
+      </div>
       <div id="sd-active-wrap" class="hidden">
         <h2>Otwarte na ekranach</h2>
         <div id="sd-active" class="stack"></div>
