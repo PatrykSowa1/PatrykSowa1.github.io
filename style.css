@@ -390,3 +390,11 @@ select.text-in option { background: var(--panel-solid); }
 .yt-found b, .yt-found small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .yt-found small { color: var(--muted); }
 #yt-res:empty { display: none; }
+
+/* ---------- podgląd ekranów ---------- */
+#lv-box { display: flex; flex-direction: column; gap: 14px; }
+.lv-card { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; }
+.lv-wrap { position: relative; width: min(100%, calc((100vh - 270px) / 2)); min-width: 200px; aspect-ratio: 1; }
+.lv-wrap canvas { display: block; width: 100%; height: 100%; border-radius: 10px; background: #000; box-shadow: 0 0 0 1px var(--line-strong); }
+.lv-wrap canvas.dim { opacity: .25; }
+.lv-wrap span { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text); font-weight: 600; }
