@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.8.0";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.9.0";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -14,7 +14,7 @@ const DEVICE_KEY = "pm_device";
 const PULPITS = {
   zegar:   { name: "Zegar i wiadomość", desc: "Godzina, data i wiadomość" },
   wynik:   { name: "Wynik meczu",       desc: "Wyniki ulubionych drużyn" },
-  zdjecie: { name: "Zdjęcie",           desc: "Wysłane zdjęcie" },
+  zdjecie: { name: "Zdjęcie",           desc: "Zdjęcie, rysunek lub GIF" },
   qr:      { name: "Kod QR",            desc: "Połączenie nowego telefonu" },
   odliczanie: { name: "Odliczanie",     desc: "Czas do wybranej daty" },
   pogoda:  { name: "Pogoda",            desc: "Teraz, dziś i jutro" },
@@ -1892,7 +1892,9 @@ function loadPhoto(file) {
     const ctx = work.getContext("2d");
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(src, 0, 0, 64, 64);
-    photoBase = ctx.getImageData(0, 0, 64, 64);  // oryginał 64x64 - suwaki liczą zawsze od niego
+    const base = ctx.getImageData(0, 0, 64, 64);  // oryginał 64x64 - suwaki liczą zawsze od niego
+    clearPhotoChoice();
+    photoBase = base;
     processPhoto();
     $("photo-preview-wrap").classList.remove("hidden");
     $("btn-photo-send").disabled = $("sd-ph-send").disabled = false;
@@ -1901,18 +1903,84 @@ function loadPhoto(file) {
   img.src = url;
 }
 
+// Nic nie wybrane: podgląd znika (po usunięciu z ekranów albo przed pokazaniem nowego wyboru)
+function clearPhotoChoice() {
+  photoBytes = photoBase = null;
+  gif.sel = null;
+  $("gif-preview").removeAttribute("src");
+  $("photo-preview-wrap").classList.add("hidden");
+  $("gif-preview-wrap").classList.add("hidden");
+  $("btn-photo-send").disabled = $("sd-ph-send").disabled = true;
+}
+
+// ---------- GIF-y (lista: gifs.json z tools/make_gallery.py; ekran sam pobiera plik z podanego adresu) ----------
+const gif = { open: false, list: null, cat: "swieta", sel: null, from: "view-pulpit" };
+const GIF_CATS = [["swieta", "Święta"], ["gry", "Gry"], ["zwierzeta", "Zwierzęta"], ["retro", "Retro"], ["inne", "Inne"]];
+
+async function openGifs() {
+  gif.open = true;
+  gif.from = sendOpen ? "view-send" : "view-pulpit";
+  history.pushState({ gifs: true }, "");
+  show("view-gifs");
+  if (!gif.list) {
+    try { gif.list = await (await fetch("gifs.json")).json(); } catch (e) { toast("Nie udało się wczytać"); return; }
+  }
+  renderGifs();
+}
+
+function closeGifs() {
+  gif.open = false;
+  $("gif-grid").innerHTML = "";  // ukryte animacje nie zajmują pamięci telefonu
+  show(gif.from);
+}
+
+function renderGifs() {
+  const cats = $("gif-cats"), grid = $("gif-grid");
+  cats.innerHTML = grid.innerHTML = "";
+  for (const [id, name] of GIF_CATS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "seg-btn" + (id === gif.cat ? " on" : "");
+    b.textContent = name;
+    b.addEventListener("click", () => { gif.cat = id; renderGifs(); });
+    cats.appendChild(b);
+  }
+  for (const g of gif.list.filter((x) => x.c === gif.cat)) {
+    const b = document.createElement("button"), im = document.createElement("img");
+    b.type = "button";
+    b.setAttribute("aria-label", g.t);
+    im.loading = "lazy";
+    im.alt = "";
+    im.src = g.u;
+    b.appendChild(im);
+    b.addEventListener("click", () => { pickGif(g); history.back(); });  // -> popstate -> closeGifs
+    grid.appendChild(b);
+  }
+}
+
+function pickGif(g) {
+  clearPhotoChoice();
+  gif.sel = g;
+  $("gif-preview").src = g.u;
+  $("gif-by").textContent = g.a ? `${g.t} · ${g.a}` : g.t;
+  $("gif-preview-wrap").classList.remove("hidden");
+  $("btn-photo-send").disabled = $("sd-ph-send").disabled = false;
+}
+
 // Z pulpitu "Zdjęcie": na wszystkie ekrany; z "Wyślij na ekran": na wybrany albo oba
 function sendPhoto(ids, btn) {
-  if (!photoBytes) return;
+  if (!photoBytes && !gif.sel) return;
   if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  const g = gif.sel;
   btn.disabled = true;
   let left = ids.length, failed = 0;
   for (const id of ids) {
-    state.client.publish(`pm/dev/${id}/image`, photoBytes, { qos: 1 }, (err) => {
+    const [t, msg] = g ? ["cmd", JSON.stringify({ cmd: "gif", url: new URL(g.u, "https://patryksowa1.github.io/").href })] : ["image", photoBytes];
+    state.client.publish(`pm/dev/${id}/${t}`, msg, { qos: 1 }, (err) => {
       if (err) failed++;
       if (--left === 0) {
-        btn.disabled = false;
-        toast(failed ? "Nie udało się wysłać" : "Zdjęcie wysłane ✓");
+        btn.disabled = !photoBytes && !gif.sel;
+        toast(failed ? "Nie udało się wysłać" : g ? "GIF wysłany ✓" : "Zdjęcie wysłane ✓");
       }
     });
   }
@@ -1931,7 +1999,7 @@ function cmdAll(obj, okText) {
 }
 
 function show(view) {
-  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-yt", "view-teams", "view-send", "view-live", "view-draw", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
+  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-yt", "view-teams", "view-send", "view-live", "view-gifs", "view-draw", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
   window.scrollTo(0, 0);
 }
 
@@ -2297,6 +2365,7 @@ function closeLive() {
 // zdarzenie z ekranu: zamknięcie wiadomości albo odpowiedź na pytanie
 function onScreenEvent(id, d) {
   if (d && d.ev === "yt_find") { ytFound(d); return; }
+  if (d && d.ev === "gif") { if (d.err) toast(`${deviceName(id)}: ${d.err}`); return; }
   if (!d || (d.ev !== "closed" && d.ev !== "answer")) return;
   addSendLog({ ev: d.ev, a: d.a, by: d.by, dev: id, text: d.text || "" });
   if (d.ev === "answer") toast(`${deviceName(id)}: ${d.a === "tak" ? "TAK" : "NIE"} – „${d.text}”`);
@@ -2634,6 +2703,8 @@ function init() {
     e.target.value = "";
   });
   $("btn-photo-send").addEventListener("click", (e) => sendPhoto(allDeviceIds(), e.currentTarget));
+  $("btn-gifs").addEventListener("click", openGifs);
+  $("btn-gifs-back").addEventListener("click", () => history.back());
   setupPhotoAdjust();
   setupDraw();
   setupPogoda();
@@ -2645,8 +2716,9 @@ function init() {
   $("vivid").addEventListener("input", (e) => { vividAt = Date.now(); $("vivid-val").textContent = `${e.target.value}%`; });
   $("vivid").addEventListener("change", sendVivid);
   $("btn-photo-delete").addEventListener("click", () => {
-    if (!confirm("Usunąć zdjęcie ze wszystkich ekranów?")) return;
-    cmdAll({ cmd: "photo_delete" }, "Zdjęcie usunięte z ekranów ✓");
+    if (!confirm("Usunąć ze wszystkich ekranów?")) return;
+    if (state.client && state.connected) clearPhotoChoice();
+    cmdAll({ cmd: "photo_delete" }, "Usunięte z ekranów ✓");
   });
   // harmonogram jasności
   $("btn-schedule").addEventListener("click", openSchedule);
@@ -2677,6 +2749,7 @@ function init() {
   window.addEventListener("hashchange", () => { if (location.hash.length > 1) location.reload(); });
   window.addEventListener("popstate", () => {
     if (dr.open) closeDraw();
+    else if (gif.open) closeGifs();
     else if (cat) closeCat();
     else if (state.openId) closePulpit();
     else if (sendOpen) closeSend();
