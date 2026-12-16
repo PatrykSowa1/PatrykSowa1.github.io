@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.7.0";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.7.1";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -163,9 +163,8 @@ function connect(acc) {
   client.on("connect", () => {
     state.connected = true;
     client.subscribe("pm/dev/+/status", { qos: 1 });
-    client.subscribe("pm/shared/text", { qos: 1 });
-    client.subscribe("pm/shared/countdown", { qos: 1 });
-    client.subscribe("pm/shared/alerts", { qos: 1 });
+    // UWAGA: serwer pozwala na 10 subskrypcji w jednym połączeniu (11. odrzuca) - teraz 8 + podgląd ekranów
+    client.subscribe("pm/shared/+", { qos: 1 });  // text, countdown, alerts
     client.subscribe("pm/dev/+/teams", { qos: 1 });
     client.subscribe("pm/dev/+/yt", { qos: 1 });
     client.subscribe("pm/dev/+/theme", { qos: 1 });
@@ -2227,7 +2226,9 @@ function liveNotes() {
 }
 function liveStart() {
   liveStop();
-  if (state.client && state.connected) state.client.subscribe("pm/dev/+/screen", { qos: 0 }, () => liveWatch(true));
+  if (state.client && state.connected) state.client.subscribe("pm/dev/+/screen", { qos: 0 }, (err) => {
+    if (err) toast("Nie udało się włączyć podglądu"); else liveWatch(true);
+  });
   let n = 0;
   live.timer = setInterval(() => {
     if (++n % 5 === 0) liveWatch(Object.values(live.el).some((e) => !e.got));
