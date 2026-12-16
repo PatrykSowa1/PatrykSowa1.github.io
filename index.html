@@ -139,8 +139,6 @@
             <input type="file" id="photo-file" accept="image/*">
             <span>Wybierz zdjęcie z telefonu</span>
           </label>
-          <button id="btn-gifs" class="file-btn" type="button">Wybierz GIF ›</button>
-          <div id="gif-preview-wrap" class="preview-wrap hidden"><img id="gif-preview" alt=""><span id="gif-by" class="gif-by"></span></div>
           <div id="photo-preview-wrap" class="preview-wrap hidden">
             <canvas id="photo-preview" width="320" height="320"></canvas>
             <button id="btn-photo-adjust" class="file-btn" type="button">Dostosuj obraz ▾</button>
@@ -195,6 +193,16 @@
           <div id="wx-results" class="stack"></div>
           <button id="btn-wx-auto" class="file-btn" type="button">Ustal automatycznie</button>
         </div>
+      </div>
+
+      <!-- Efekty -->
+      <div class="opts hidden" data-for="efekty">
+        <h2>Szybkość</h2>
+        <div id="fx-speed" class="seg-row"></div>
+        <h2>Kolory</h2>
+        <div id="fx-pals" class="card fx-pals"></div>
+        <h2>Efekt <span class="tag">✓ przyciski na ekranie</span></h2>
+        <div id="fx-grid" class="card fx-grid"></div>
       </div>
 
       <!-- Odliczanie -->
@@ -288,23 +296,6 @@
     <main class="content">
       <div id="tm-box" class="stack hidden"></div>
       <div id="tm-add-slot" class="card"></div>
-    </main>
-  </section>
-
-  <!-- GIF-y do "Zdjęcia" -->
-  <section id="view-gifs" class="view hidden">
-    <header class="bar">
-      <button id="btn-gifs-back" class="icon-btn" aria-label="Wróć">
-        <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
-      </button>
-      <div class="title"><h1>GIF-y</h1></div>
-      <span class="icon-btn spacer"></span>
-    </header>
-    <main class="content">
-      <input id="gif-q" class="text-in gif-q" type="search" placeholder="Szukaj" autocomplete="off">
-      <div id="gif-cats" class="seg-row gif-cats"></div>
-      <div id="gif-grid" class="gif-grid"></div>
-      <a class="gif-src" href="https://makapix.club" target="_blank" rel="noopener">Makapix Club ›</a>
     </main>
   </section>
 
