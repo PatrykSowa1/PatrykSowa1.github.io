@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.0";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.1";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -244,7 +244,7 @@ function connect(acc) {
       renderHeader();
       // tylko przy zmianie koloru - przerysowanie zamknęłoby otwartą paletę barw
       if (id === state.device && state.openId === "zegar" && data.clock_color !== prevClock) renderSwatches("clock-colors", data.clock_color, sendClockColor);
-      if (id === state.device && state.openId === "zegar") renderUnder();
+      if (id === state.device && state.openId === "zegar") { renderUnder(); renderDeco(); }
       if (dr.open) renderDrawDelete();
       if (id === state.device && state.openId === "pogoda") fillPogoda();
       if (id === state.device && state.openId === "zdjecie") fillVivid();
@@ -1403,6 +1403,21 @@ function fillZegar(withText = true) {
   const d = state.devices[state.device];
   renderSwatches("clock-colors", d && d.clock_color, sendClockColor);
   renderUnder();
+  decoAt = 0;
+  renderDeco();
+}
+
+// ozdoby na zegarze: [klucz, bit] (bity jak w main/deco_core.h)
+const DECO = [["lights", 1], ["snow", 2], ["fireworks", 4]];
+let decoAt = 0;  // kiedy ostatnio zmienione w telefonie
+function renderDeco() {
+  if (Date.now() - decoAt < 3000) return;  // ekran jeszcze nie potwierdził zmiany
+  const m = (state.devices[state.device] || {}).deco || 0;
+  for (const [k, bit] of DECO) $("deco-" + k).checked = !!(m & bit);
+}
+function sendDeco() {
+  decoAt = Date.now();
+  sendCmd({ cmd: "deco", on: DECO.reduce((m, [k, bit]) => m | ($("deco-" + k).checked ? bit : 0), 0) }, "Zapisano ✓");
 }
 
 // co ekran pokazuje pod zegarem, gdy nie ma wiadomości (bit 1 = pogoda, bit 2 = mecz na żywo)
@@ -2711,6 +2726,7 @@ function init() {
     if (e.target.files && e.target.files[0]) loadPhoto(e.target.files[0]);
     e.target.value = "";
   });
+  for (const [k] of DECO) $("deco-" + k).addEventListener("change", sendDeco);
   $("btn-photo-send").addEventListener("click", (e) => sendPhoto(allDeviceIds(), e.currentTarget));
   setupPhotoAdjust();
   setupDraw();
