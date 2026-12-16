@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.9.1";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.0";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -14,10 +14,11 @@ const DEVICE_KEY = "pm_device";
 const PULPITS = {
   zegar:   { name: "Zegar i wiadomość", desc: "Godzina, data i wiadomość" },
   wynik:   { name: "Wynik meczu",       desc: "Wyniki ulubionych drużyn" },
-  zdjecie: { name: "Zdjęcie",           desc: "Zdjęcie, rysunek lub GIF" },
+  zdjecie: { name: "Zdjęcie",           desc: "Zdjęcie lub rysunek" },
   qr:      { name: "Kod QR",            desc: "Połączenie nowego telefonu" },
   odliczanie: { name: "Odliczanie",     desc: "Czas do wybranej daty" },
   pogoda:  { name: "Pogoda",            desc: "Teraz, dziś i jutro" },
+  efekty:  { name: "Efekty",            desc: "Kolorowe animacje" },
 };
 // Ikony pulpitów (Material Icons, 24x24) i kolor kafelka
 const ICONS = {
@@ -27,12 +28,13 @@ const ICONS = {
   qr: ["#b07cff", "M3 11h8V3H3v8zm2-6h4v4H5V5zm-2 16h8v-8H3v8zm2-6h4v4H5v-4zm8-12v8h8V3h-8zm6 6h-4V5h4v4zm0 10h2v2h-2zm-6-6h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2zm2 2h2v2h-2zm2-2h2v2h-2zm0-4h2v2h-2zm2 2h2v2h-2z"],
   odliczanie: ["#ffb02e", "M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6zm10 14.5V20H8v-3.5l4-4 4 4zm-4-5-4-4V4h8v3.5l-4 4z"],
   pogoda: ["#2ec8e6", "M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"],
+  efekty: ["#ff8a3d", "M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"],
 };
 function iconTile(id) {
   const [c, d] = ICONS[id] || ["#888", ""];
   return `<span class="ico" style="--ic:${c}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg></span>`;
 }
-const DEFAULT_ORDER = ["zegar", "wynik", "zdjecie", "qr", "pogoda", "odliczanie"];
+const DEFAULT_ORDER = ["zegar", "wynik", "zdjecie", "qr", "pogoda", "odliczanie", "efekty"];
 
 // Znane ekrany - nazwy przyjazne dla ludzi
 const KNOWN = { "6474": "Ekran niebieski", "6300": "Ekran różowy" };
@@ -246,6 +248,7 @@ function connect(acc) {
       if (dr.open) renderDrawDelete();
       if (id === state.device && state.openId === "pogoda") fillPogoda();
       if (id === state.device && state.openId === "zdjecie") fillVivid();
+      if (id === state.device && state.openId === "efekty") fillFx();
     } else if (what === "pulpits" && id === state.device) {
       applyConfig(data);
     }
@@ -391,7 +394,7 @@ function setupSortable() {
 }
 
 // Nazwa pulpitu ze stanu ekranu ("ZEGAR", "KOD QR"...) -> nazwa w aplikacji małymi literami
-const SCREEN_NAMES = { "ZEGAR": "zegar", "WYNIK": "wynik meczu", "ZDJĘCIE": "zdjęcie", "KOD QR": "kod QR", "POGODA": "pogodę", "ODLICZANIE": "odliczanie" };
+const SCREEN_NAMES = { "ZEGAR": "zegar", "WYNIK": "wynik meczu", "ZDJĘCIE": "zdjęcie", "KOD QR": "kod QR", "POGODA": "pogodę", "ODLICZANIE": "odliczanie", "EFEKTY": "efekty" };
 
 function renderHeader() {
   const d = state.device ? state.devices[state.device] : null;
@@ -1456,6 +1459,7 @@ function openPulpit(id) {
   if (id === "zegar") fillZegar();
   if (id === "zdjecie") fillVivid();
   if (id === "pogoda") fillPogoda();
+  if (id === "efekty") { fx.at = 0; fillFx(); }
   if (id === "odliczanie") fillOdliczanie();
   if (id === "wynik") fillWynik();
   history.pushState({ pulpit: id }, "");  // żeby systemowe "wstecz" wracało do listy, a nie zamykało aplikację
@@ -1465,6 +1469,71 @@ function openPulpit(id) {
 function closePulpit() {
   state.openId = null;
   show("view-main");
+}
+
+// ---------- efekty (numery zgodne z main/fx_core.c; obrazki: fx.png z tools/fx_thumbs.py) ----------
+const FX_NAMES = ["Zorza", "Mydło", "Chmury", "Krople", "Bąble", "Fale", "Wstęga", "Plamy", "Ogień", "Słońce",
+  "Ośmiornica", "Róża", "Świetliki", "DNA", "Spirala", "Matrix", "Kosmos", "Hipnoza", "Plazma", "Fraktal"];
+const FX_PALS = [["Własne", ""], ["Ocean", "#001858,#0070b8,#10c0a8"], ["Zachód", "#500070,#e02830,#ff9400"], ["Las", "#004010,#18941c,#98cc08"],
+  ["Ogień", "#780000,#ff3c00,#ffa000"], ["Lawenda", "#300080,#8418d8,#e048a8"], ["Zorza", "#007c50,#40dc50,#601c90"],
+  ["Tęcza", "#ff0000,#c8a400,#00c430,#0078d0,#9800c8"]];
+const fx = { cur: 0, speed: 1, pal: 0, on: 0xFFFFF, at: 0 };  // at: kiedy ostatnio zmienione w telefonie
+
+function sendFx(obj) {
+  if (!state.client || !state.connected || !state.device) { toast("Brak połączenia z serwerem"); return; }
+  fx.at = Date.now();
+  state.client.publish(`pm/dev/${state.device}/cmd`, JSON.stringify(Object.assign({ cmd: "fx" }, obj)), { qos: 1 }, (err) => { if (err) toast("Nie udało się wysłać"); });
+}
+
+function fillFx() {
+  const d = state.devices[state.device] || {};
+  // chwilę po zmianie w telefonie przychodzi jeszcze stary stan ekranu - nie cofaj nim wyboru
+  if (Array.isArray(d.fx) && Date.now() - fx.at > 3000) [fx.cur, fx.speed, fx.pal, fx.on] = d.fx;
+  const grid = $("fx-grid");
+  if (!grid.children.length) {
+    FX_NAMES.forEach((name, i) => {
+      const el = document.createElement("div");
+      el.className = "fx-tile";
+      el.innerHTML = `<button type="button" class="fx-pic"></button><button type="button" class="fx-tick" aria-label="Zmieniaj przyciskami"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></button><span></span>`;
+      const [pic, tick, label] = el.children;
+      pic.setAttribute("aria-label", name);
+      pic.style.backgroundPosition = `${(i % 5) * 25}% ${Math.floor(i / 5) * 100 / 3}%`;
+      label.textContent = name;
+      pic.addEventListener("click", () => { fx.cur = i; sendFx({ id: i, show: true }); fillFx(); });
+      tick.addEventListener("click", () => {
+        const on = fx.on ^ (1 << i);
+        if (!on) { toast("Zostaw choć jeden"); return; }
+        fx.on = on;
+        sendFx({ on });
+        fillFx();
+      });
+      grid.appendChild(el);
+    });
+    FX_PALS.forEach(([name, c], i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "fx-pal";
+      b.innerHTML = "<i></i><span></span>";
+      b.children[0].style.background = c ? `linear-gradient(90deg, ${c})` : "conic-gradient(#ff5c5c, #ffb02e, #3ddc84, #4fa8ff, #b07cff, #ff5c5c)";
+      b.children[1].textContent = name;
+      b.addEventListener("click", () => { fx.pal = i; sendFx({ pal: i }); fillFx(); });
+      $("fx-pals").appendChild(b);
+    });
+    ["Wolno", "Normalnie", "Szybko"].forEach((name, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = name;
+      b.addEventListener("click", () => { fx.speed = i; sendFx({ speed: i }); fillFx(); });
+      $("fx-speed").appendChild(b);
+    });
+  }
+  [...grid.children].forEach((el, i) => {
+    el.classList.toggle("on", i === fx.cur);
+    el.children[1].classList.toggle("on", !!(fx.on & (1 << i)));
+    el.children[1].setAttribute("aria-pressed", !!(fx.on & (1 << i)));
+  });
+  [...$("fx-pals").children].forEach((el, i) => el.classList.toggle("on", i === fx.pal));
+  [...$("fx-speed").children].forEach((el, i) => { el.className = "seg-btn" + (i === fx.speed ? " on" : ""); });
 }
 
 // ---------- wynik: ulubione drużyny (wspólne: pm/shared/teams, retained) ----------
@@ -1906,96 +1975,22 @@ function loadPhoto(file) {
 // Nic nie wybrane: podgląd znika (po usunięciu z ekranów albo przed pokazaniem nowego wyboru)
 function clearPhotoChoice() {
   photoBytes = photoBase = null;
-  gif.sel = null;
-  $("gif-preview").removeAttribute("src");
   $("photo-preview-wrap").classList.add("hidden");
-  $("gif-preview-wrap").classList.add("hidden");
   $("btn-photo-send").disabled = $("sd-ph-send").disabled = true;
-}
-
-// ---------- GIF-y (lista: gifs.json z tools/make_gallery.py; ekran sam pobiera plik z podanego adresu) ----------
-const gif = { open: false, list: null, cat: "spokojne", sel: null, from: "view-pulpit" };
-const GIF_CATS = [["spokojne", "Spokojne"], ["gry", "Gry"], ["zwierzeta", "Zwierzęta"], ["retro", "Retro"], ["inne", "Inne"]];
-
-async function openGifs() {
-  gif.open = true;
-  gif.from = sendOpen ? "view-send" : "view-pulpit";
-  history.pushState({ gifs: true }, "");
-  show("view-gifs");
-  if (!gif.list) {
-    try { gif.list = await (await fetch("gifs.json")).json(); } catch (e) { toast("Nie udało się wczytać"); return; }
-  }
-  renderGifs();
-}
-
-// bez wielkich liter i polskich znaków: "Jezioro", "jeziór" i "jezior" pasują do siebie
-const gifNorm = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l");
-
-function gifList() {
-  const words = gifNorm($("gif-q").value).split(/\s+/).filter(Boolean);
-  if (!words.length) return gif.list.filter((x) => x.c === gif.cat);
-  return gif.list.filter((x) => {
-    const s = gifNorm(`${x.t} ${x.a || ""} ${x.k || ""}`);
-    return words.every((w) => s.includes(w));
-  });
-}
-
-function closeGifs() {
-  gif.open = false;
-  $("gif-grid").innerHTML = "";  // ukryte animacje nie zajmują pamięci telefonu
-  show(gif.from);
-}
-
-function renderGifs() {
-  const cats = $("gif-cats"), grid = $("gif-grid");
-  cats.innerHTML = grid.innerHTML = "";
-  for (const [id, name] of GIF_CATS) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "seg-btn" + (id === gif.cat ? " on" : "");
-    b.textContent = name;
-    b.addEventListener("click", () => { gif.cat = id; renderGifs(); });
-    cats.appendChild(b);
-  }
-  const list = gifList();
-  cats.classList.toggle("hidden", !!$("gif-q").value.trim());
-  if (!list.length) grid.innerHTML = '<p class="gif-none">Brak</p>';
-  for (const g of list) {
-    const b = document.createElement("button"), im = document.createElement("img");
-    b.type = "button";
-    b.setAttribute("aria-label", g.t);
-    im.loading = "lazy";
-    im.alt = "";
-    im.src = g.u;
-    b.appendChild(im);
-    b.addEventListener("click", () => { pickGif(g); history.back(); });  // -> popstate -> closeGifs
-    grid.appendChild(b);
-  }
-}
-
-function pickGif(g) {
-  clearPhotoChoice();
-  gif.sel = g;
-  $("gif-preview").src = g.u;
-  $("gif-by").textContent = g.a ? `${g.t} · ${g.a}` : g.t;
-  $("gif-preview-wrap").classList.remove("hidden");
-  $("btn-photo-send").disabled = $("sd-ph-send").disabled = false;
 }
 
 // Z pulpitu "Zdjęcie": na wszystkie ekrany; z "Wyślij na ekran": na wybrany albo oba
 function sendPhoto(ids, btn) {
-  if (!photoBytes && !gif.sel) return;
+  if (!photoBytes) return;
   if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
-  const g = gif.sel;
   btn.disabled = true;
   let left = ids.length, failed = 0;
   for (const id of ids) {
-    const [t, msg] = g ? ["cmd", JSON.stringify({ cmd: "gif", url: new URL(g.u, "https://patryksowa1.github.io/").href })] : ["image", photoBytes];
-    state.client.publish(`pm/dev/${id}/${t}`, msg, { qos: 1 }, (err) => {
+    state.client.publish(`pm/dev/${id}/image`, photoBytes, { qos: 1 }, (err) => {
       if (err) failed++;
       if (--left === 0) {
-        btn.disabled = !photoBytes && !gif.sel;
-        toast(failed ? "Nie udało się wysłać" : g ? "GIF wysłany ✓" : "Zdjęcie wysłane ✓");
+        btn.disabled = !photoBytes;
+        toast(failed ? "Nie udało się wysłać" : "Zdjęcie wysłane ✓");
       }
     });
   }
@@ -2014,7 +2009,7 @@ function cmdAll(obj, okText) {
 }
 
 function show(view) {
-  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-yt", "view-teams", "view-send", "view-live", "view-gifs", "view-draw", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
+  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-yt", "view-teams", "view-send", "view-live", "view-draw", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
   window.scrollTo(0, 0);
 }
 
@@ -2380,7 +2375,6 @@ function closeLive() {
 // zdarzenie z ekranu: zamknięcie wiadomości albo odpowiedź na pytanie
 function onScreenEvent(id, d) {
   if (d && d.ev === "yt_find") { ytFound(d); return; }
-  if (d && d.ev === "gif") { if (d.err) toast(`${deviceName(id)}: ${d.err}`); return; }
   if (!d || (d.ev !== "closed" && d.ev !== "answer")) return;
   addSendLog({ ev: d.ev, a: d.a, by: d.by, dev: id, text: d.text || "" });
   if (d.ev === "answer") toast(`${deviceName(id)}: ${d.a === "tak" ? "TAK" : "NIE"} – „${d.text}”`);
@@ -2718,9 +2712,6 @@ function init() {
     e.target.value = "";
   });
   $("btn-photo-send").addEventListener("click", (e) => sendPhoto(allDeviceIds(), e.currentTarget));
-  $("btn-gifs").addEventListener("click", openGifs);
-  $("btn-gifs-back").addEventListener("click", () => history.back());
-  $("gif-q").addEventListener("input", () => { clearTimeout(gif.timer); gif.timer = setTimeout(() => { if (gif.list) renderGifs(); }, 250); });
   setupPhotoAdjust();
   setupDraw();
   setupPogoda();
@@ -2765,7 +2756,6 @@ function init() {
   window.addEventListener("hashchange", () => { if (location.hash.length > 1) location.reload(); });
   window.addEventListener("popstate", () => {
     if (dr.open) closeDraw();
-    else if (gif.open) closeGifs();
     else if (cat) closeCat();
     else if (state.openId) closePulpit();
     else if (sendOpen) closeSend();
