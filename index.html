@@ -34,10 +34,11 @@
     </header>
 
     <main class="content">
+      <h2>Aplikacje</h2>
       <p class="hint">Przeciągnij <span class="hint-grip">⠿</span>, aby zmienić kolejność.</p>
       <ul id="pulpit-list" class="list"></ul>
       <p id="offline-note" class="note hidden">Brak połączenia – zmiany zapiszą się później.</p>
-      <h2>Alerty</h2>
+      <h2>Powiadomienia</h2>
       <ul class="list">
         <li class="item" id="btn-cat-yt">
           <div class="item-body tap" role="button">
@@ -125,7 +126,7 @@
           <button id="btn-fav-add" class="primary" type="button">Dodaj drużynę</button>
           </div></div>
         </div>
-        <button id="btn-fav-alerts" class="file-btn" type="button" style="margin-top:14px">Alerty drużyn ›</button>
+        <button id="btn-fav-alerts" class="file-btn" type="button" style="margin-top:14px">Powiadomienia ›</button>
       </div>
 
       <!-- Zdjęcie -->
@@ -210,7 +211,7 @@
           <p id="cd-info" class="row-desc"></p>
           <button id="btn-cd-clear" class="danger" type="button">Usuń odliczanie</button>
         </div>
-        <h2>Alerty</h2>
+        <h2>Powiadomienia</h2>
         <div class="card stack">
           <div id="cd-alerts" class="stack"></div>
           <div id="cd-alert-style" class="stack"></div>
@@ -233,7 +234,7 @@
       <button id="btn-alerts-back" class="icon-btn" aria-label="Wróć">
         <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
       </button>
-      <div class="title"><h1>Alerty</h1></div>
+      <div class="title"><h1>Powiadomienia</h1></div>
       <span class="icon-btn spacer"></span>
     </header>
     <main class="content">
@@ -243,14 +244,11 @@
           <span class="slider-head"><span>Głośność dźwięku</span><span id="al-vol-val"></span></span>
           <input type="range" id="al-vol" min="0" max="100" step="5">
         </label>
-        <label class="slider-row">
-          <span class="slider-head"><span>Czas napisu</span><span id="al-dur-val"></span></span>
-          <input type="range" id="al-dur" min="3" max="30" step="1">
-        </label>
+        <div id="al-dur"></div>
         <div id="al-recv"></div>
         <p class="row-desc" id="al-pending"></p>
       </div>
-      <h2>Próbny alert</h2>
+      <h2>Próbne powiadomienie</h2>
       <div id="al-types" class="stack"></div>
     </main>
   </section>
@@ -482,7 +480,7 @@
           <div class="item-body tap">
             <span class="ico" style="--ic:#ff7a45"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg></span>
             <div class="item-text">
-              <div class="item-name">Alerty</div>
+              <div class="item-name">Powiadomienia</div>
               <div class="item-desc">Głośność i czas napisu</div>
             </div>
             <span class="chev">›</span>
@@ -522,7 +520,7 @@
     <main class="content center">
       <div class="big-icon">▦</div>
       <h1>PIXEL</h1>
-      <p>Połącz aplikację z ekranem: na ekranie wybierz pulpit <b>KOD QR</b> i zeskanuj go tutaj.</p>
+      <p>Połącz aplikację z ekranem: na ekranie wybierz aplikację <b>KOD QR</b> i zeskanuj go tutaj.</p>
       <div class="card stack scan-card">
         <button id="btn-scan" class="primary">Zeskanuj kod QR z ekranu</button>
         <div id="scan-wrap" class="scan-wrap hidden">
