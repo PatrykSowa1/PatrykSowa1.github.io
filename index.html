@@ -22,6 +22,9 @@
         <p class="sub"><span id="dev-dot" class="dot"></span><span id="dev-name">—</span></p>
         <p class="sub-other" id="other-info"></p>
       </div>
+      <button id="btn-live" class="icon-btn" aria-label="Podgląd ekranów">
+        <svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path fill="currentColor" d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>
+      </button>
       <button id="btn-send" class="icon-btn" aria-label="Wyślij na ekran">
         <svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path fill="currentColor" d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>
       </button>
@@ -286,6 +289,18 @@
       <div id="tm-box" class="stack hidden"></div>
       <div id="tm-add-slot" class="card"></div>
     </main>
+  </section>
+
+  <!-- Podgląd obu ekranów -->
+  <section id="view-live" class="view hidden">
+    <header class="bar">
+      <button id="btn-live-back" class="icon-btn" aria-label="Wróć">
+        <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
+      </button>
+      <div class="title"><h1>Podgląd</h1></div>
+      <span class="icon-btn spacer"></span>
+    </header>
+    <main class="content"><div id="lv-box"></div></main>
   </section>
 
   <!-- Wiadomość / pytanie na ekran -->
