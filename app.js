@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.7.1";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.8.0";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -322,7 +322,7 @@ let saveTimer = null;
 function save() {
   if (!state.device) return;
   if (!state.items.some((i) => i.on)) {  // przynajmniej jeden pulpit musi zostać włączony
-    toast("Przynajmniej jeden pulpit musi być włączony");
+    toast("Przynajmniej jedna aplikacja musi być włączona");
     state.items.find((i) => i.id === "zegar").on = true;
     renderList();
   }
@@ -794,7 +794,7 @@ function playAlertSound(name) {
   const seq = SOUND_SEQ[name];
   if (!seq) { if (name === "brak") toast("Bez dźwięku"); return; }
   const volPct = alertsCfg ? alertsCfg.vol : 50;
-  if (!volPct) { toast("Głośność alertów jest na 0 (Ustawienia → Alerty)"); return; }
+  if (!volPct) { toast("Głośność powiadomień jest na 0 (Ustawienia)"); return; }
   try {
     const sr = 22050;
     const total = seq.reduce((n, [, ms]) => n + Math.round(sr * ms / 1000), 0) + Math.round(sr * 0.05);
@@ -881,7 +881,7 @@ function sendTestAlert(dev, obj) {
   clearTimeout(alertsTimer);
   if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
   state.client.publish("pm/shared/alerts", JSON.stringify(alertsCfg), { qos: 1, retain: true });
-  state.client.publish(`pm/dev/${dev}/cmd`, JSON.stringify(Object.assign({ cmd: "alert" }, obj)), { qos: 1 }, (err) => toast(err ? "Nie udało się wysłać" : "Alert wysłany ✓"));
+  state.client.publish(`pm/dev/${dev}/cmd`, JSON.stringify(Object.assign({ cmd: "alert" }, obj)), { qos: 1 }, (err) => toast(err ? "Nie udało się wysłać" : "Powiadomienie wysłane ✓"));
 }
 
 function saveAlerts() {
@@ -918,7 +918,11 @@ function renderAlerts() {
   if (!alertsCfg) alertsCfg = normAlerts(null);
   const a = alertsCfg;
   $("al-vol").value = a.vol; $("al-vol-val").textContent = a.vol ? `${a.vol} %` : "wyciszone";
-  $("al-dur").value = a.dur; $("al-dur-val").textContent = `${a.dur} s`;
+  if (!$("al-dur").contains(document.activeElement)) {
+    const durs = YT_DUR.filter(([v]) => v !== 0 && v <= 60);
+    if (!durs.some(([v]) => v === a.dur)) durs.push([a.dur, `${a.dur} s`]);
+    $("al-dur").replaceChildren(alertSelect("Czas napisu", durs, a.dur, (v) => { alertsCfg.dur = +v; }));
+  }
   renderAlertsPending();
   const recv = alertType("wyslane");
   if (!$("al-recv").contains(document.activeElement)) {
@@ -970,7 +974,9 @@ function renderAlerts() {
 // Kanały osobno dla ekranu: pm/dev/<id>/yt (retained) {"items":[{ch,n,h,img,on,v,l,c,snd,fx,dur}]}.
 // Limit YouTube jest wspólny dla wszystkich ekranów, więc miejsca liczymy razem.
 const YT_MAX = 10;
-const YT_DUR = [[10, "10 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [0, "Do zamknięcia"]];
+// -n = tekst przejeżdża n razy, 0 = do zamknięcia, reszta: sekundy
+const LAPS = [[-1, "1 przejazd"], [-2, "2 przejazdy"], [-3, "3 przejazdy"], [-5, "5 przejazdów"], [-10, "10 przejazdów"]];
+const YT_DUR = [...LAPS, [10, "10 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [0, "Do zamknięcia"]];
 const yt = { open: null, rid: null, timer: 0, saveTimers: {} };
 
 function ytItems(dev) {
@@ -1225,7 +1231,7 @@ function teamSettings(dev, t) {
   box.className = "stack yt-more";
   const al = teamAl(dev, t), look = { c: al.c.slice(), fx: al.fx };
   const [prev, colors] = alertColorsEls(look, () => teamSet(dev, t.id, { c: look.c.slice() }));
-  const durs = YT_DUR.some(([v]) => v === al.dur) ? YT_DUR : [[al.dur, `${al.dur} s`], ...YT_DUR];
+  const durs = YT_DUR.some(([v]) => v === al.dur) ? YT_DUR : [...YT_DUR, [al.dur, `${al.dur} s`]];
   box.append(
     ...[["start", "Start meczu"], ["goal", "Gol"], ["end", "Koniec meczu"]].map(([k, name]) => toggleRow(name, al[k], (v) => teamSet(dev, t.id, { [k]: v }, true))),
     prev, colors,
@@ -1642,7 +1648,7 @@ function renderCdAlerts() {
       const al = cdAlertsNow().filter((x) => x !== m);
       if (inp.checked) al.push(m);
       al.sort((a, b) => a - b);
-      sendCountdown(cdObj({ al }), inp.checked ? "Alert włączony ✓" : "Alert wyłączony");
+      sendCountdown(cdObj({ al }), inp.checked ? "Powiadomienie włączone ✓" : "Powiadomienie wyłączone");
     });
     box.appendChild(lab);
   }
@@ -1962,7 +1968,7 @@ async function checkAppVersion() {
 // Komenda {"cmd":"msg",...} na pm/dev/<ekran>/cmd (format w alerts.c). Ekran po zamknięciu / odpowiedzi
 // publikuje pm/dev/<ekran>/event i - gdy włączone - sam wysyła powiadomienie na ten telefon (Web Push).
 const VAPID_PUB = "BMvVsXOB_qJj7v0euGYEAndY_RGTSM0f2JbtVU2FmXV4KXvo50sTJGmOTk7YvqdbeHmCeVU9k2xUelXIVlG3wAA";
-const SEND_DUR = [[10, "10 s"], [30, "30 s"], [60, "1 min"], [300, "5 min"], [900, "15 min"],
+const SEND_DUR = [...LAPS, [10, "10 s"], [30, "30 s"], [60, "1 min"], [300, "5 min"], [900, "15 min"],
   [3600, "1 godz."], [0, "Do zamknięcia"]];
 const SEND_REP = [[0, "Nie"], [30, "Co 30 s"], [60, "Co 1 min"], [120, "Co 2 min"], [300, "Co 5 min"],
   [600, "Co 10 min"], [900, "Co 15 min"], [1800, "Co 30 min"], [3600, "Co godzinę"]];
@@ -2655,7 +2661,6 @@ function init() {
   $("btn-alerts-back").addEventListener("click", () => history.back());  // -> popstate -> closeAlerts
   $("al-vol").addEventListener("change", () => playAlertSound(alertType("proba").snd));
   $("al-vol").addEventListener("input", (e) => { alertsCfg.vol = +e.target.value; $("al-vol-val").textContent = alertsCfg.vol ? `${alertsCfg.vol} %` : "wyciszone"; saveAlerts(); });
-  $("al-dur").addEventListener("input", (e) => { alertsCfg.dur = +e.target.value; $("al-dur-val").textContent = `${alertsCfg.dur} s`; saveAlerts(); });
   $("btn-schedule-back").addEventListener("click", () => history.back());  // -> popstate -> closeSchedule
   $("btn-tl-add").addEventListener("click", addTlPoint);
   $("btn-tl-save").addEventListener("click", () => publishSchedule([state.device], tlSorted(), "Zapisano na ekranie ✓"));
