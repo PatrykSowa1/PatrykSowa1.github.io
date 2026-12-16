@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.6.3";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.7.0";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -172,6 +172,7 @@ function connect(acc) {
     client.subscribe("pm/dev/+/event", { qos: 1 });
     client.subscribe("pm/dev/+/timeline", { qos: 1 });
     if (state.device) client.subscribe(`pm/dev/${state.device}/pulpits`, { qos: 1 });
+    if (live.open) liveStart();
     renderConn();
   });
   client.on("close", () => { state.connected = false; renderConn(); });
@@ -180,6 +181,7 @@ function connect(acc) {
   client.on("message", (topic, payload) => {
     const parts = topic.split("/");  // pm/dev/<id>/<what>
     const id = parts[2], what = parts[3];
+    if (what === "screen") { liveFrame(id, payload); return; }  // surowe piksele, nie JSON
     let data;
     try { data = JSON.parse(new TextDecoder().decode(payload)); } catch (e) { return; }
 
@@ -1811,13 +1813,12 @@ function processPhoto() {
     bytes[j] = v & 0xff;
     bytes[j + 1] = v >> 8;
   }
-  drawLedPreview(d);
+  drawLedPreview(d, $("photo-preview"));
   photoBytes = bytes;
 }
 
 // Podgląd jak na matrycy: każda dioda to kwadracik 4x4 px z 1 px czarnej przerwy (płytka 320x320 px)
-function drawLedPreview(rgba) {
-  const cv = $("photo-preview");
+function drawLedPreview(rgba, cv) {
   const ctx = cv.getContext("2d");
   const cell = cv.width / 64, dot = cell - 1;
   ctx.fillStyle = "#000";
@@ -1925,7 +1926,7 @@ function cmdAll(obj, okText) {
 }
 
 function show(view) {
-  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-yt", "view-teams", "view-send", "view-draw", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
+  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-yt", "view-teams", "view-send", "view-live", "view-draw", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
   window.scrollTo(0, 0);
 }
 
@@ -2189,6 +2190,8 @@ function setupSend() {
     s.addEventListener("keydown", (e) => { if (e.key === "Enter") s.blur(); });
   }
   $("btn-send").addEventListener("click", openSend);
+  $("btn-live").addEventListener("click", openLive);
+  $("btn-live-back").addEventListener("click", () => history.back());  // -> popstate -> closeLive
   $("btn-send-back").addEventListener("click", () => history.back());  // -> popstate -> closeSend
 }
 
@@ -2204,6 +2207,83 @@ function openSend() {
 function closeSend() {
   sendOpen = false;
   $("photo-home").appendChild($("photo-editor"));
+  show("view-main");
+}
+
+// ---------- podgląd obu ekranów na żywo (format klatki: live_view.h) ----------
+// Ekran wysyła obraz tylko, gdy co kilka sekund dostaje "screen_watch".
+const live = { open: false, timer: 0, el: {} };
+
+function liveWatch(first) {
+  if (!state.client || !state.connected) return;
+  for (const id of Object.keys(live.el)) state.client.publish(`pm/dev/${id}/cmd`, JSON.stringify({ cmd: "screen_watch", first }), { qos: 0 });
+}
+function liveNotes() {
+  for (const [id, e] of Object.entries(live.el)) {
+    const online = (state.devices[id] || {}).online;
+    e.note.textContent = !state.connected ? "Łączenie…" : !online ? "Offline" : e.off ? "Wyłączony" : e.got ? "" : "Wczytywanie…";
+    e.cv.classList.toggle("dim", !!e.note.textContent);
+  }
+}
+function liveStart() {
+  liveStop();
+  if (state.client && state.connected) state.client.subscribe("pm/dev/+/screen", { qos: 0 }, () => liveWatch(true));
+  let n = 0;
+  live.timer = setInterval(() => {
+    if (++n % 5 === 0) liveWatch(Object.values(live.el).some((e) => !e.got));
+    liveNotes();
+  }, 1000);
+  liveNotes();
+}
+function liveStop() {
+  clearInterval(live.timer);
+  if (state.client && state.connected) state.client.unsubscribe("pm/dev/+/screen");
+}
+function liveFrame(id, b) {
+  const e = live.el[id];
+  if (!live.open || !e || b.length < 2 || b[0] !== 1) return;
+  e.off = b[1] === 1;
+  if (!e.off) {
+    const d = new Uint8ClampedArray(64 * 64 * 4);
+    let p = 0;
+    const put = (i) => {
+      const v = b[i] | (b[i + 1] << 8);
+      d[p++] = (v >> 11) * 255 / 31; d[p++] = ((v >> 5) & 63) * 255 / 63; d[p++] = (v & 31) * 255 / 31; d[p++] = 255;
+    };
+    for (let i = 2; i < b.length;) {
+      const n = b[i++];
+      if (n < 128) for (let k = 0; k <= n; k++, i += 2) put(i);
+      else { for (let k = 0; k < n - 126; k++) put(i); i += 2; }
+    }
+    if (p !== d.length) return;  // uszkodzona klatka
+    drawLedPreview(d, e.cv);
+    e.got = true;
+  }
+  liveNotes();
+}
+function openLive() {
+  live.open = true;
+  live.el = {};
+  $("lv-box").replaceChildren(...allDeviceIds().map((id) => {
+    const card = document.createElement("div"), name = document.createElement("span"), wrap = document.createElement("div");
+    const cv = document.createElement("canvas"), note = document.createElement("span");
+    card.className = "card lv-card";
+    name.className = "row-name";
+    name.textContent = deviceName(id);
+    wrap.className = "lv-wrap";
+    cv.width = cv.height = 320;
+    wrap.append(cv, note);
+    card.append(name, wrap);
+    live.el[id] = { cv, note, got: false, off: false };
+    return card;
+  }));
+  history.pushState({ live: true }, "");
+  show("view-live");
+  liveStart();
+}
+function closeLive() {
+  live.open = false;
+  liveStop();
   show("view-main");
 }
 
@@ -2594,6 +2674,7 @@ function init() {
     else if (cat) closeCat();
     else if (state.openId) closePulpit();
     else if (sendOpen) closeSend();
+    else if (live.open) closeLive();
     else if (alertsOpen) closeAlerts();
     else if (tl.open) {
       if (tl.dirty && !confirm("Zmiany w harmonogramie nie są zapisane. Wyjść bez zapisywania?")) {
@@ -2614,6 +2695,10 @@ function init() {
 
   checkAppVersion();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) checkAppVersion(); });
+  document.addEventListener("visibilitychange", () => {  // telefon zablokowany = nie pobieraj obrazu
+    if (!live.open) return;
+    if (document.hidden) liveStop(); else liveStart();
+  });
   $("btn-scan").addEventListener("click", startScan);
   $("btn-scan-stop").addEventListener("click", stopScan);
 
