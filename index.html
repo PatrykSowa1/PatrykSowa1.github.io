@@ -100,14 +100,28 @@
         <div class="card stack">
           <div id="clock-colors" data-label="Kolor zegara"></div>
         </div>
-        <h2>Ozdoby</h2>
         <div class="card stack">
-          <div class="row-toggle"><label class="row-name" for="deco-lights">Lampki świąteczne</label>
-            <span class="switch"><input type="checkbox" id="deco-lights"><span class="slider"></span></span></div>
-          <div class="row-toggle"><label class="row-name" for="deco-snow">Śnieg</label>
-            <span class="switch"><input type="checkbox" id="deco-snow"><span class="slider"></span></span></div>
-          <div class="row-toggle"><label class="row-name" for="deco-fireworks">Fajerwerki</label>
-            <span class="switch"><input type="checkbox" id="deco-fireworks"><span class="slider"></span></span></div>
+          <button id="btn-deco" class="fold" type="button" aria-expanded="false" aria-controls="deco-list"><span class="row-name">Efekty</span><span id="deco-count" class="row-desc"></span><i aria-hidden="true">›</i></button>
+          <div id="deco-list" class="stack hidden">
+            <div class="row-toggle"><label class="row-name" for="deco-lights">Lampki świąteczne</label>
+              <span class="switch"><input type="checkbox" id="deco-lights"><span class="slider"></span></span></div>
+            <div class="row-toggle"><label class="row-name" for="deco-snow">Śnieg</label>
+              <span class="switch"><input type="checkbox" id="deco-snow"><span class="slider"></span></span></div>
+            <div class="row-toggle"><label class="row-name" for="deco-rain">Deszcz</label>
+              <span class="switch"><input type="checkbox" id="deco-rain"><span class="slider"></span></span></div>
+            <div class="row-toggle"><label class="row-name" for="deco-storm">Pioruny</label>
+              <span class="switch"><input type="checkbox" id="deco-storm"><span class="slider"></span></span></div>
+            <div class="row-toggle"><label class="row-name" for="deco-fireworks">Fajerwerki</label>
+              <span class="switch"><input type="checkbox" id="deco-fireworks"><span class="slider"></span></span></div>
+            <div class="row-toggle"><label class="row-name" for="deco-stars">Gwiazdy</label>
+              <span class="switch"><input type="checkbox" id="deco-stars"><span class="slider"></span></span></div>
+            <div class="row-toggle"><label class="row-name" for="deco-fireflies">Świetliki</label>
+              <span class="switch"><input type="checkbox" id="deco-fireflies"><span class="slider"></span></span></div>
+            <div class="row-toggle"><label class="row-name" for="deco-hearts">Serduszka</label>
+              <span class="switch"><input type="checkbox" id="deco-hearts"><span class="slider"></span></span></div>
+            <div class="row-toggle"><label class="row-name" for="deco-leaves">Liście</label>
+              <span class="switch"><input type="checkbox" id="deco-leaves"><span class="slider"></span></span></div>
+          </div>
         </div>
         <h2>Pod zegarem, gdy nie ma wiadomości</h2>
         <div class="card stack">
