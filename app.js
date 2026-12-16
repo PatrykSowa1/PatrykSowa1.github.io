@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.9.0";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.9.1";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -1914,8 +1914,8 @@ function clearPhotoChoice() {
 }
 
 // ---------- GIF-y (lista: gifs.json z tools/make_gallery.py; ekran sam pobiera plik z podanego adresu) ----------
-const gif = { open: false, list: null, cat: "swieta", sel: null, from: "view-pulpit" };
-const GIF_CATS = [["swieta", "Święta"], ["gry", "Gry"], ["zwierzeta", "Zwierzęta"], ["retro", "Retro"], ["inne", "Inne"]];
+const gif = { open: false, list: null, cat: "spokojne", sel: null, from: "view-pulpit" };
+const GIF_CATS = [["spokojne", "Spokojne"], ["gry", "Gry"], ["zwierzeta", "Zwierzęta"], ["retro", "Retro"], ["inne", "Inne"]];
 
 async function openGifs() {
   gif.open = true;
@@ -1926,6 +1926,18 @@ async function openGifs() {
     try { gif.list = await (await fetch("gifs.json")).json(); } catch (e) { toast("Nie udało się wczytać"); return; }
   }
   renderGifs();
+}
+
+// bez wielkich liter i polskich znaków: "Jezioro", "jeziór" i "jezior" pasują do siebie
+const gifNorm = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l");
+
+function gifList() {
+  const words = gifNorm($("gif-q").value).split(/\s+/).filter(Boolean);
+  if (!words.length) return gif.list.filter((x) => x.c === gif.cat);
+  return gif.list.filter((x) => {
+    const s = gifNorm(`${x.t} ${x.a || ""} ${x.k || ""}`);
+    return words.every((w) => s.includes(w));
+  });
 }
 
 function closeGifs() {
@@ -1945,7 +1957,10 @@ function renderGifs() {
     b.addEventListener("click", () => { gif.cat = id; renderGifs(); });
     cats.appendChild(b);
   }
-  for (const g of gif.list.filter((x) => x.c === gif.cat)) {
+  const list = gifList();
+  cats.classList.toggle("hidden", !!$("gif-q").value.trim());
+  if (!list.length) grid.innerHTML = '<p class="gif-none">Brak</p>';
+  for (const g of list) {
     const b = document.createElement("button"), im = document.createElement("img");
     b.type = "button";
     b.setAttribute("aria-label", g.t);
@@ -2705,6 +2720,7 @@ function init() {
   $("btn-photo-send").addEventListener("click", (e) => sendPhoto(allDeviceIds(), e.currentTarget));
   $("btn-gifs").addEventListener("click", openGifs);
   $("btn-gifs-back").addEventListener("click", () => history.back());
+  $("gif-q").addEventListener("input", () => { clearTimeout(gif.timer); gif.timer = setTimeout(() => { if (gif.list) renderGifs(); }, 250); });
   setupPhotoAdjust();
   setupDraw();
   setupPogoda();
