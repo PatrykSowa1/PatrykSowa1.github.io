@@ -399,14 +399,19 @@ select.text-in option { background: var(--panel-solid); }
 .lv-wrap canvas.dim { opacity: .25; }
 .lv-wrap span { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text); font-weight: 600; }
 
-/* GIF-y */
-.preview-wrap img { width: min(100%, 300px); aspect-ratio: 1; object-fit: contain; image-rendering: pixelated; background: #000; border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
-.gif-by { color: var(--muted); font-size: 13px; text-align: center; overflow-wrap: anywhere; }
-.gif-cats .seg-btn { padding: 0 2px; font-size: 13px; min-width: 0; }
-.gif-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.gif-grid button { padding: 0; border: 0; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 1; cursor: pointer; box-shadow: 0 0 0 1px var(--line-strong); }
-.gif-grid button:active { transform: scale(.97); }
-.gif-grid img { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
-.gif-src { display: block; text-align: center; color: var(--muted); font-size: 13px; padding: 18px 0 4px; text-decoration: none; }
-.gif-q { margin-bottom: 12px; }
-.gif-none { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 24px 0; }
+/* Efekty */
+.fx-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 10px; }
+.fx-tile { position: relative; text-align: center; font-size: 13px; color: var(--muted); min-width: 0; }
+.fx-tile.on { color: var(--text); font-weight: 700; }
+.fx-pic { display: block; width: 100%; aspect-ratio: 1; padding: 0; margin-bottom: 4px; border: 0; border-radius: 12px; background: #000 url(fx.png) 0 0 / 500% 400%; image-rendering: pixelated; cursor: pointer; box-shadow: 0 0 0 1px var(--line-strong); }
+.fx-pic:active { transform: scale(.97); }
+.fx-tile.on .fx-pic { box-shadow: 0 0 0 3px var(--accent); }
+.fx-tick { position: absolute; top: 0; right: 0; width: 40px; height: 40px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; color: transparent; }
+.fx-tick svg { box-sizing: content-box; padding: 3px; border-radius: 50%; background: rgba(0, 0, 0, .55); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .6); }
+.fx-tick.on { color: var(--on-accent); }
+.fx-tick.on svg { background: var(--accent); box-shadow: none; }
+.fx-pals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 8px; }
+.fx-pal { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; min-width: 0; }
+.fx-pal i { display: block; height: 34px; margin-bottom: 4px; border-radius: 999px; }
+.fx-pal.on { color: var(--text); font-weight: 700; }
+.fx-pal.on i { box-shadow: 0 0 0 2px var(--panel-solid), 0 0 0 4px var(--accent); }
