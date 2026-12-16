@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.1";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.2";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -1408,15 +1408,21 @@ function fillZegar(withText = true) {
 }
 
 // ozdoby na zegarze: [klucz, bit] (bity jak w main/deco_core.h)
-const DECO = [["lights", 1], ["snow", 2], ["fireworks", 4]];
+const DECO = [["lights", 1], ["snow", 2], ["fireworks", 4], ["rain", 8], ["storm", 16], ["stars", 32], ["fireflies", 64], ["hearts", 128], ["leaves", 256]];
 let decoAt = 0;  // kiedy ostatnio zmienione w telefonie
 function renderDeco() {
   if (Date.now() - decoAt < 3000) return;  // ekran jeszcze nie potwierdził zmiany
   const m = (state.devices[state.device] || {}).deco || 0;
   for (const [k, bit] of DECO) $("deco-" + k).checked = !!(m & bit);
+  decoHead();
+}
+function decoHead() {
+  const n = DECO.filter(([k]) => $("deco-" + k).checked).length;
+  $("deco-count").textContent = n ? `Włączone: ${n}` : "Wyłączone";
 }
 function sendDeco() {
   decoAt = Date.now();
+  decoHead();
   sendCmd({ cmd: "deco", on: DECO.reduce((m, [k, bit]) => m | ($("deco-" + k).checked ? bit : 0), 0) }, "Zapisano ✓");
 }
 
@@ -2725,6 +2731,10 @@ function init() {
   $("photo-file").addEventListener("change", (e) => {
     if (e.target.files && e.target.files[0]) loadPhoto(e.target.files[0]);
     e.target.value = "";
+  });
+  $("btn-deco").addEventListener("click", () => {
+    const open = $("deco-list").classList.toggle("hidden") === false;
+    $("btn-deco").setAttribute("aria-expanded", open);
   });
   for (const [k] of DECO) $("deco-" + k).addEventListener("change", sendDeco);
   $("btn-photo-send").addEventListener("click", (e) => sendPhoto(allDeviceIds(), e.currentTarget));
