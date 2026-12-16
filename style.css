@@ -415,3 +415,9 @@ select.text-in option { background: var(--panel-solid); }
 .fx-pal i { display: block; height: 34px; margin-bottom: 4px; border-radius: 999px; }
 .fx-pal.on { color: var(--text); font-weight: 700; }
 .fx-pal.on i { box-shadow: 0 0 0 2px var(--panel-solid), 0 0 0 4px var(--accent); }
+
+/* Rozwijana kategoria (Zegar -> Efekty) */
+.fold { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.fold .row-name { flex: 1; }
+.fold i { font-style: normal; font-size: 22px; line-height: 1; color: var(--muted); transition: transform .2s; }
+.fold[aria-expanded="true"] i { transform: rotate(90deg); }
