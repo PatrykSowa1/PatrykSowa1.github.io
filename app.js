@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.16";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.17";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -12,7 +12,7 @@ const DEVICE_KEY = "pm_device";
 
 // Pulpity, które umie pokazać ekran (identyfikatory zgodne z programem płytki)
 const PULPITS = {
-  zegar:   { name: "Zegar i wiadomość", desc: "Godzina, data i wiadomość" },
+  zegar:   { name: "Zegar", desc: "Godzina, data i wiadomość" },
   wynik:   { name: "Wynik meczu",       desc: "Wyniki ulubionych drużyn" },
   zdjecie: { name: "Zdjęcie",           desc: "Zdjęcie lub rysunek" },
   qr:      { name: "Kod QR",            desc: "Połączenie nowego telefonu" },
@@ -2894,7 +2894,6 @@ function setupDraw() {
   $("dr-save").addEventListener("click", saveDrawingCopy);
   $("dr-delete").addEventListener("click", () => publishDrawing("0", "Rysunek usunięty ✓"));
   $("btn-draw-full").addEventListener("click", () => openDraw("full"));
-  $("btn-draw-under").addEventListener("click", () => openDraw("under"));
   $("btn-draw-back").addEventListener("click", () => history.back());  // -> popstate -> closeDraw
   window.addEventListener("resize", () => { if (dr.open) renderDraw(); });
 }
