@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.6";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.7";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -176,6 +176,8 @@ function connect(acc) {
     if (live.open) liveStart();
     gal.sub = false;
     if (dr.open) galSubscribe(true);
+    sp.sub = false;
+    if (sp.open) spSubscribe(true);
     renderConn();
   });
   client.on("close", () => { state.connected = false; renderConn(); });
@@ -197,6 +199,7 @@ function connect(acc) {
       if (state.openId === "odliczanie") renderCdAlertStyle();
       return;
     }
+    if (what === "spotify") { spMessage(id, data); return; }
     if (what === "event") {
       onScreenEvent(id, data);
       return;
@@ -2050,7 +2053,7 @@ function cmdAll(obj, okText) {
 }
 
 function show(view) {
-  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-yt", "view-teams", "view-send", "view-live", "view-draw", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
+  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-yt", "view-teams", "view-send", "view-live", "view-draw", "view-spotify", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
   window.scrollTo(0, 0);
 }
 
@@ -2869,6 +2872,242 @@ function setupDraw() {
   window.addEventListener("resize", () => { if (dr.open) renderDraw(); });
 }
 
+// ---------- Spotify: podgląd, co gra (bez sterowania) ----------
+// Ekran pyta Spotify swojego właściciela i wysyła stan na pm/dev/<id>/spotify (spotify.h).
+// Logowanie (PKCE) robi aplikacja, a klucz odświeżania wysyła tylko do ekranu (komenda spotify_token).
+const SPOTIFY_CLIENT_ID = "";  // Client ID aplikacji z developer.spotify.com (publiczny, nie jest hasłem)
+const SP_REDIRECT = location.origin + "/";
+const SP_PKCE_KEY = "pm_sp_pkce";
+const sp = { open: false, tab: 0, sub: false, data: {}, timer: 0, bg: {} };
+
+function spIds() {
+  const own = state.device || allDeviceIds()[0];
+  const other = allDeviceIds().find((id) => id !== own) || own;
+  return [other, own];  // najpierw druga osoba, potem moje
+}
+
+function spSubscribe(on) {
+  if (!state.client || !state.connected) { sp.sub = false; return; }
+  if (on && !sp.sub) state.client.subscribe("pm/dev/+/spotify", { qos: 1 });
+  if (!on && sp.sub) state.client.unsubscribe("pm/dev/+/spotify");
+  sp.sub = on;
+}
+
+function spMessage(id, data) {
+  sp.data[id] = data && typeof data === "object" ? data : null;
+  if (sp.open) renderSpotify();
+}
+
+function openSpotify() {
+  sp.open = true;
+  sp.tab = 0;
+  spSubscribe(true);
+  history.pushState({ spotify: true }, "");
+  show("view-spotify");
+  renderSpotify();
+  clearInterval(sp.timer);
+  sp.timer = setInterval(spTick, 1000);
+}
+
+function closeSpotify() {
+  sp.open = false;
+  clearInterval(sp.timer);
+  spSubscribe(false);
+  show("view-main");
+}
+
+const spTime = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+
+function spName(id) {
+  const d = sp.data[id];
+  return (d && d.u) || deviceName(id).replace(/^Ekran\s+/i, "").replace(/^./, (c) => c.toUpperCase());
+}
+
+// postęp utworu liczony w telefonie od chwili pomiaru (ekran wysyła stan tylko przy zmianach)
+function spProgress(d) {
+  if (!d || !d.d) return 0;
+  const p = (d.p || 0) + (d.on && d.ts ? Date.now() - d.ts : 0);
+  return Math.min(p, d.d);
+}
+
+function spTick() {
+  if (!sp.open) return;
+  const d = sp.data[spIds()[sp.tab]];
+  const bar = document.querySelector(".sp-bar i"), cur = $("sp-cur");
+  if (!bar || !cur || !d || !d.on) return;
+  const p = spProgress(d);
+  bar.style.width = `${(100 * p / d.d).toFixed(2)}%`;
+  cur.textContent = spTime(p);
+}
+
+// kolor tła z okładki (jak w Spotify); gdy serwer okładek nie pozwala odczytać pikseli - szary
+function spCoverColor(url) {
+  if (!url || sp.bg[url]) return;
+  sp.bg[url] = "pending";
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.onload = () => {
+    try {
+      const c = document.createElement("canvas");
+      c.width = c.height = 16;
+      const x = c.getContext("2d");
+      x.drawImage(img, 0, 0, 16, 16);
+      const px = x.getImageData(0, 0, 16, 16).data;
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        const mx = Math.max(px[i], px[i + 1], px[i + 2]), mn = Math.min(px[i], px[i + 1], px[i + 2]);
+        const w = 1 + (mx - mn) / 32;  // kolorowe piksele ważą więcej niż szare
+        r += px[i] * w; g += px[i + 1] * w; b += px[i + 2] * w; n += w;
+      }
+      r /= n; g /= n; b /= n;
+      const k = 150 / Math.max(r, g, b, 1);  // przyciemnione, żeby biały tekst był czytelny
+      sp.bg[url] = `rgb(${Math.round(Math.min(r * k, 150))}, ${Math.round(Math.min(g * k, 150))}, ${Math.round(Math.min(b * k, 150))})`;
+    } catch (e) { sp.bg[url] = "#4a4a4a"; }
+    if (sp.open) renderSpotify();
+  };
+  img.onerror = () => { sp.bg[url] = "#4a4a4a"; if (sp.open) renderSpotify(); };
+  img.src = url;
+}
+
+function spEl(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function renderSpotify() {
+  const ids = spIds();
+  for (let i = 0; i < 2; i++) {
+    const t = $(`sp-tab-${i}`);
+    t.textContent = i === 1 ? "Moje" : spName(ids[0]);
+    t.classList.toggle("on", sp.tab === i);
+  }
+  const id = ids[sp.tab], own = sp.tab === 1, d = sp.data[id];
+  const card = $("sp-card");
+  card.innerHTML = "";
+  card.style.removeProperty("--sp-bg");
+  const st = d ? d.st : "brak";
+  const msg = (text, btn) => {
+    const box = spEl("div", "sp-empty");
+    box.append(spEl("div", "sp-logo"), spEl("p", "", text));
+    if (btn) box.appendChild(btn);
+    card.appendChild(box);
+  };
+  const loginBtn = (label) => {
+    const b = spEl("button", "sp-login", label);
+    b.type = "button";
+    b.addEventListener("click", () => spLogin(id));
+    return b;
+  };
+  if (st === "brak" || st === "login") {
+    if (own) msg(st === "login" ? "Połączenie wygasło" : "Nie połączono", loginBtn(st === "login" ? "Połącz ponownie" : "Połącz ze Spotify"));
+    else msg(st === "login" ? "Połączenie wygasło" : "Nie połączono");
+    return;
+  }
+  if (!d.t) {
+    msg(st === "limit" ? "Spotify chwilowo ogranicza zapytania" : st === "err" ? "Brak połączenia ze Spotify" : "Nic nie gra");
+    if (own) card.appendChild(spOffBtn(id));
+    return;
+  }
+  const stale = d.on && d.ts && Date.now() - d.ts > 3 * 60 * 1000;  // ekran przestał wysyłać
+  const on = d.on && !stale;
+  if (d.img) spCoverColor(d.img);
+  const bg = sp.bg[d.img];
+  if (bg && bg !== "pending") card.style.setProperty("--sp-bg", bg);
+  const top = spEl("div", "sp-top");
+  top.append(spEl("span", "", d.ty === "episode" ? "PODCAST" : "GRA TERAZ U"), spEl("b", "", spName(id)));
+  const cover = spEl("div", "sp-cover");
+  if (d.img) {
+    const im = spEl("img");
+    im.src = d.img; im.alt = "";
+    cover.appendChild(im);
+  }
+  const info = spEl("div", "sp-info");
+  const txt = spEl("div", "sp-txt");
+  txt.append(spEl("div", "sp-title", d.t), spEl("div", "sp-artist", d.a || d.al || ""));
+  info.appendChild(txt);
+  if (on) {
+    const eq = spEl("div", "sp-eq");
+    eq.append(spEl("i"), spEl("i"), spEl("i"));
+    info.appendChild(eq);
+  }
+  const p = spProgress(d);
+  const bar = spEl("div", "sp-bar");
+  const fill = spEl("i");
+  fill.style.width = d.d ? `${(100 * p / d.d).toFixed(2)}%` : "0";
+  bar.appendChild(fill);
+  const times = spEl("div", "sp-times");
+  const cur = spEl("span", "", spTime(p));
+  cur.id = "sp-cur";
+  times.append(cur, spEl("span", "", d.d ? spTime(d.d) : ""));
+  const state_ = spEl("div", "sp-state" + (on ? " on" : ""), on ? "Odtwarzanie" : stale ? "Brak nowych danych" : "Wstrzymane");
+  card.append(top, cover, info, bar, times, state_);
+  if (d.al && d.ty !== "episode") card.appendChild(spEl("div", "sp-album", d.al));
+  if (own) card.appendChild(spOffBtn(id));
+}
+
+function spOffBtn(id) {
+  const b = spEl("button", "sp-off", "Odłącz Spotify");
+  b.type = "button";
+  b.addEventListener("click", () => {
+    if (!confirm("Odłączyć Spotify od tego ekranu?")) return;
+    sendCmdTo(id, { cmd: "spotify_off" }, "Odłączono");
+  });
+  return b;
+}
+
+function sendCmdTo(id, obj, okText) {
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  state.client.publish(`pm/dev/${id}/cmd`, JSON.stringify(obj), { qos: 1 }, (err) => toast(err ? "Nie udało się wysłać" : okText));
+}
+
+const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+async function spLogin(dev) {
+  if (!SPOTIFY_CLIENT_ID) { toast("Brak Client ID Spotify w aplikacji"); return; }
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+  const st = b64url(crypto.getRandomValues(new Uint8Array(12)));
+  localStorage.setItem(SP_PKCE_KEY, JSON.stringify({ v: verifier, st, dev, t: Date.now() }));
+  const q = new URLSearchParams({
+    response_type: "code", client_id: SPOTIFY_CLIENT_ID, redirect_uri: SP_REDIRECT, state: st,
+    scope: "user-read-currently-playing user-read-playback-state", code_challenge_method: "S256", code_challenge: challenge,
+  });
+  location.href = `https://accounts.spotify.com/authorize?${q}`;
+}
+
+// Powrót ze strony Spotify: ?code=...&state=... -> klucz odświeżania -> do ekranu (tylko tam jest zapisany)
+async function spHandleRedirect() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has("state") || !(q.has("code") || q.has("error"))) return;
+  history.replaceState(null, "", location.pathname + location.hash);
+  let pk = null;
+  try { pk = JSON.parse(localStorage.getItem(SP_PKCE_KEY) || "null"); } catch (e) { pk = null; }
+  localStorage.removeItem(SP_PKCE_KEY);
+  if (q.has("error")) { toast("Spotify: anulowano"); return; }
+  if (!pk || pk.st !== q.get("state")) { toast("Spotify: spróbuj połączyć jeszcze raz"); return; }
+  let rt = "";
+  try {
+    const r = await fetch("https://accounts.spotify.com/api/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "authorization_code", code: q.get("code"), redirect_uri: SP_REDIRECT, client_id: SPOTIFY_CLIENT_ID, code_verifier: pk.v }),
+    });
+    const j = await r.json();
+    rt = j.refresh_token || "";
+    if (!rt) throw new Error(j.error_description || j.error || r.status);
+  } catch (e) { toast(`Spotify: błąd logowania (${e.message})`); return; }
+  for (let i = 0; i < 60 && !(state.client && state.connected); i++) await new Promise((res) => setTimeout(res, 500));
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem – połącz ponownie"); return; }
+  state.client.publish(`pm/dev/${pk.dev}/cmd`, JSON.stringify({ cmd: "spotify_token", rt, cid: SPOTIFY_CLIENT_ID }), { qos: 1 }, (err) => {
+    toast(err ? "Nie udało się wysłać do ekranu" : "Spotify połączone ✓");
+  });
+  if (!sp.open) openSpotify();
+  sp.tab = 1;
+  renderSpotify();
+}
+
 // ---------- start ----------
 
 function init() {
@@ -2931,6 +3170,11 @@ function init() {
   $("btn-alerts").addEventListener("click", openAlerts);
   $("btn-cat-yt").addEventListener("click", () => openCat("yt"));
   $("btn-cat-teams").addEventListener("click", () => openCat("teams"));
+  $("btn-cat-spotify").addEventListener("click", openSpotify);
+  $("btn-sp-back").addEventListener("click", () => history.back());  // -> popstate -> closeSpotify
+  $("sp-tab-0").addEventListener("click", () => { sp.tab = 0; renderSpotify(); });
+  $("sp-tab-1").addEventListener("click", () => { sp.tab = 1; renderSpotify(); });
+  spHandleRedirect();
   $("btn-fav-alerts").addEventListener("click", () => openCat("teams"));
   $("btn-yt-back").addEventListener("click", () => history.back());  // -> popstate -> closeCat
   $("btn-teams-back").addEventListener("click", () => history.back());
@@ -2955,6 +3199,7 @@ function init() {
   window.addEventListener("hashchange", () => { if (location.hash.length > 1) location.reload(); });
   window.addEventListener("popstate", () => {
     if (dr.open) closeDraw();
+    else if (sp.open) closeSpotify();
     else if (cat) closeCat();
     else if (state.openId) closePulpit();
     else if (sendOpen) closeSend();
