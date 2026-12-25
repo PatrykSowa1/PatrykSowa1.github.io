@@ -61,6 +61,18 @@
           </div>
         </li>
       </ul>
+      <h2>Muzyka</h2>
+      <ul class="list">
+        <li class="item" id="btn-cat-spotify">
+          <div class="item-body tap" role="button">
+            <span class="ico" style="--ic:#1ed760"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M6.8 9.2c3.600-1.100 7.600-.8 10.600.9M7.400 12.300c2.900-.8 6.100-.5 8.600.9M8 15.200c2.300-.6 4.600-.4 6.600.7" fill="none" stroke="#121212" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+            <div class="item-text">
+              <div class="item-name">Spotify</div>
+            </div>
+            <span class="chev">›</span>
+          </div>
+        </li>
+      </ul>
     </main>
   </section>
 
@@ -258,6 +270,22 @@
           <p class="row-desc">Zeskanuj kod z ekranu, aby otworzyć aplikację na innym telefonie.</p>
         </div>
       </div>
+    </main>
+  </section>
+
+  <!-- Spotify: co gra u drugiej osoby i u mnie (podgląd) -->
+  <section id="view-spotify" class="view hidden">
+    <header class="bar">
+      <button id="btn-sp-back" class="icon-btn" aria-label="Wróć"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg></button>
+      <div class="title"><h1>Spotify</h1></div>
+      <span class="icon-btn spacer"></span>
+    </header>
+    <main class="content">
+      <div class="seg-row">
+        <button type="button" id="sp-tab-0" class="seg-btn"></button>
+        <button type="button" id="sp-tab-1" class="seg-btn"></button>
+      </div>
+      <div id="sp-card" class="sp-card"></div>
     </main>
   </section>
 
