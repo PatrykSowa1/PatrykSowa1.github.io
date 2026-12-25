@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.4";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.5";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -165,7 +165,7 @@ function connect(acc) {
   client.on("connect", () => {
     state.connected = true;
     client.subscribe("pm/dev/+/status", { qos: 1 });
-    // UWAGA: serwer pozwala na 10 subskrypcji w jednym połączeniu (11. odrzuca) - teraz 8 + podgląd ekranów
+    // UWAGA: serwer pozwala na 10 subskrypcji w jednym połączeniu (11. odrzuca) - teraz 8 + podgląd ekranów albo (w rysowaniu) wspólne rysunki + 1 na chwilę
     client.subscribe("pm/shared/+", { qos: 1 });  // text, countdown, alerts
     client.subscribe("pm/dev/+/teams", { qos: 1 });
     client.subscribe("pm/dev/+/yt", { qos: 1 });
@@ -174,6 +174,8 @@ function connect(acc) {
     client.subscribe("pm/dev/+/timeline", { qos: 1 });
     if (state.device) client.subscribe(`pm/dev/${state.device}/pulpits`, { qos: 1 });
     if (live.open) liveStart();
+    gal.sub = false;
+    if (dr.open) galSubscribe(true);
     renderConn();
   });
   client.on("close", () => { state.connected = false; renderConn(); });
@@ -183,6 +185,8 @@ function connect(acc) {
     const parts = topic.split("/");  // pm/dev/<id>/<what>
     const id = parts[2], what = parts[3];
     if (what === "screen") { liveFrame(id, payload); return; }  // surowe piksele, nie JSON
+    if (parts[1] === "gallery") { galMessage(topic, payload); return; }
+    if (what === "image_cur" || (what === "under_img" && gal.wait)) return;  // obsługuje saveFromScreen
     let data;
     try { data = JSON.parse(new TextDecoder().decode(payload)); } catch (e) { return; }
 
@@ -2432,58 +2436,134 @@ function saveDrawing() {
   try { localStorage.setItem(`pm_draw_${dr.mode}`, JSON.stringify(Array.from(drArt().px))); } catch (e) { /* brak miejsca */ }
 }
 
-// Zapisane rysunki (w tym telefonie), osobno dla całego ekranu i spod zegara. Piksele RGB 24-bit w base64.
+// Zapisane rysunki - wspólna lista dla wszystkich telefonów, osobno dla całego ekranu i spod zegara.
+// Każdy rysunek to osobna wiadomość na serwerze (retained): pm/gallery/<full|under>/<id>, surowe RGB565
+// (jak wysyłka na ekran); pusta wiadomość = usunięty. Pobieramy je tylko, gdy rysowanie jest otwarte.
 const DRAW_SAVED_MAX = 12;
-const savedKey = () => `pm_draw_saved_${dr.mode}`;
-function savedList() {
-  try { const a = JSON.parse(localStorage.getItem(savedKey()) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+const gal = { full: new Map(), under: new Map(), sub: false, wait: null };
+const GAL_TOPIC = "pm/gallery/#";
+
+function galSubscribe(on) {
+  if (!state.client || !state.connected) { gal.sub = false; return; }
+  if (on && !gal.sub) state.client.subscribe(GAL_TOPIC, { qos: 1 });
+  if (!on && gal.sub) state.client.unsubscribe(GAL_TOPIC);
+  gal.sub = on;
 }
-function pxToB64(px) {
-  const b = new Uint8Array(px.length * 3);
-  px.forEach((c, i) => { b[3 * i] = (c >> 16) & 255; b[3 * i + 1] = (c >> 8) & 255; b[3 * i + 2] = c & 255; });
-  let s = "";
-  for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
-  return btoa(s);
+
+function galMessage(topic, payload) {
+  const [, , mode, id] = topic.split("/");
+  if (!gal[mode] || !id) return;
+  if (payload.length === DRAW_W * DRAW_H[mode] * 2) gal[mode].set(id, new Uint8Array(payload));
+  else gal[mode].delete(id);
+  if (dr.open && mode === dr.mode) renderSaved();
 }
-function b64ToPx(s, n) {
-  let bin;
-  try { bin = atob(s); } catch (e) { return null; }
-  if (bin.length !== n * 3) return null;
-  const px = new Uint32Array(n);
-  for (let i = 0; i < n; i++) px[i] = bin.charCodeAt(3 * i) << 16 | bin.charCodeAt(3 * i + 1) << 8 | bin.charCodeAt(3 * i + 2);
+
+function pxTo565(px) {
+  const bytes = new Uint8Array(px.length * 2);
+  px.forEach((c, i) => {
+    const v = ((c >> 19) & 31) << 11 | ((c >> 10) & 63) << 5 | ((c >> 3) & 31);
+    bytes[2 * i] = v & 255; bytes[2 * i + 1] = v >> 8;
+  });
+  return bytes;
+}
+function px565ToRgb(b) {
+  const px = new Uint32Array(b.length / 2);
+  for (let i = 0; i < px.length; i++) {
+    const v = b[2 * i] | b[2 * i + 1] << 8, r = v >> 11, g = (v >> 5) & 63, bl = v & 31;
+    px[i] = ((r << 3) | (r >> 2)) << 16 | ((g << 2) | (g >> 4)) << 8 | ((bl << 3) | (bl >> 2));
+  }
   return px;
 }
-function saveDrawingCopy() {
-  const px = drArt().px;
-  if (px.every((c) => !c)) { toast("Pusty rysunek"); return; }
-  const list = savedList(), p = pxToB64(px);
-  if (list.includes(p)) { toast("Już zapisany"); return; }
-  if (list.length >= DRAW_SAVED_MAX) { toast(`Maks. ${DRAW_SAVED_MAX} – usuń któryś`); return; }
-  list.unshift(p);
-  try { localStorage.setItem(savedKey(), JSON.stringify(list)); } catch (e) { toast("Brak miejsca w telefonie"); return; }
-  renderSaved();
-  toast("Zapisano ✓");
+
+function galSave(mode, bytes, okText) {
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  if (bytes.every((v) => !v)) { toast("Pusty rysunek"); return; }
+  const list = gal[mode];
+  for (const b of list.values()) if (b.length === bytes.length && b.every((v, i) => v === bytes[i])) { toast("Już zapisany"); return; }
+  if (list.size >= DRAW_SAVED_MAX) { toast(`Maks. ${DRAW_SAVED_MAX} – usuń któryś`); return; }
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  state.client.publish(`pm/gallery/${mode}/${id}`, bytes, { qos: 1, retain: true }, (err) => {
+    if (err) { toast("Nie udało się zapisać"); return; }
+    list.set(id, bytes);
+    if (dr.open && mode === dr.mode) renderSaved();
+    toast(okText);
+  });
 }
-function loadSavedDrawing(p) {
-  const px = b64ToPx(p, DRAW_W * drH());
-  if (!px) return;
+
+function saveDrawingCopy() { galSave(dr.mode, pxTo565(drArt().px), "Zapisano ✓"); }
+
+// To, co jest teraz na ekranie: pod zegarem - kopia na serwerze, cały ekran - ekran odsyła swoje zdjęcie
+function saveFromScreen(id) {
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  if (gal.wait) return;
+  const mode = dr.mode, topic = mode === "under" ? `pm/dev/${id}/under_img` : `pm/dev/${id}/image_cur`;
+  const done = (bytes) => {
+    if (!gal.wait) return;
+    clearTimeout(gal.wait.timer);
+    state.client.removeListener("message", gal.wait.fn);
+    state.client.unsubscribe(topic);
+    gal.wait = null;
+    if (bytes === null) toast(mode === "under" ? "Brak rysunku pod zegarem" : "Ekran nie odpowiada – zaktualizuj go");
+    else if (bytes.length !== DRAW_W * DRAW_H[mode] * 2) toast(mode === "under" ? "Brak rysunku pod zegarem" : "Brak zdjęcia na ekranie");
+    else galSave(mode, bytes, `Zapisano z ekranu ✓`);
+  };
+  const fn = (t, payload) => { if (t === topic) done(new Uint8Array(payload)); };
+  gal.wait = { fn, timer: setTimeout(() => done(null), mode === "under" ? 4000 : 7000) };
+  state.client.on("message", fn);
+  state.client.subscribe(topic, { qos: 1 }, () => {
+    if (mode === "full") state.client.publish(`pm/dev/${id}/cmd`, JSON.stringify({ cmd: "image_get" }), { qos: 1 });
+  });
+}
+
+function loadSavedDrawing(bytes) {
+  if (bytes.length !== DRAW_W * drH() * 2) return;
   const before = drArt().px.slice();
-  drArt().px.set(px);
+  drArt().px.set(px565ToRgb(bytes));
   drawCommit(before);  // "Cofnij" wraca do tego, co było narysowane
   renderDrawUi();
   toast("Wczytano – możesz wysłać");
 }
-function deleteSavedDrawing(p) {
-  if (!confirm("Usunąć zapisany rysunek?")) return;
-  localStorage.setItem(savedKey(), JSON.stringify(savedList().filter((x) => x !== p)));
-  renderSaved();
+
+function deleteSavedDrawing(id) {
+  if (!confirm("Usunąć zapisany rysunek? (z obu telefonów)")) return;
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  const mode = dr.mode;
+  state.client.publish(`pm/gallery/${mode}/${id}`, new Uint8Array(0), { qos: 1, retain: true }, (err) => {
+    if (err) { toast("Nie udało się usunąć"); return; }
+    gal[mode].delete(id);
+    renderSaved();
+  });
 }
+
+// rysunki zapisane w tym telefonie przez wersję 0.10.4 - przenieś na wspólną listę
+function galMigrate() {
+  for (const mode of ["full", "under"]) {
+    const key = `pm_draw_saved_${mode}`;
+    let list;
+    try { list = JSON.parse(localStorage.getItem(key) || "null"); } catch (e) { list = null; }
+    if (!Array.isArray(list) || !state.client || !state.connected) continue;
+    const n = DRAW_W * DRAW_H[mode];
+    list.slice().reverse().forEach((p, k) => {
+      let bin;
+      try { bin = atob(p); } catch (e) { return; }
+      if (bin.length !== n * 3) return;
+      const px = new Uint32Array(n);
+      for (let i = 0; i < n; i++) px[i] = bin.charCodeAt(3 * i) << 16 | bin.charCodeAt(3 * i + 1) << 8 | bin.charCodeAt(3 * i + 2);
+      const id = (Date.now() + k).toString(36) + "m" + k;
+      state.client.publish(`pm/gallery/${mode}/${id}`, pxTo565(px), { qos: 1, retain: true });
+    });
+    localStorage.removeItem(key);
+  }
+}
+
 function renderSaved() {
   const box = $("dr-saved"), h = drH(), n = DRAW_W * h;
   box.innerHTML = "";
-  for (const p of savedList()) {
-    const px = b64ToPx(p, n);
-    if (!px) continue;
+  const ids = [...gal[dr.mode].keys()].sort().reverse();  // najnowsze pierwsze
+  for (const id of ids) {
+    const bytes = gal[dr.mode].get(id);
+    if (bytes.length !== n * 2) continue;
+    const px = px565ToRgb(bytes);
     const b = document.createElement("button");
     b.type = "button"; b.className = "dr-th"; b.setAttribute("aria-label", "Wczytaj rysunek");
     const cv = document.createElement("canvas");
@@ -2493,10 +2573,19 @@ function renderSaved() {
     ctx.putImageData(img, 0, 0);
     const x = document.createElement("span");
     x.className = "x"; x.textContent = "×"; x.setAttribute("aria-label", "Usuń");
-    x.addEventListener("click", (e) => { e.stopPropagation(); deleteSavedDrawing(p); });
+    x.addEventListener("click", (e) => { e.stopPropagation(); deleteSavedDrawing(id); });
     b.append(cv, x);
-    b.addEventListener("click", () => loadSavedDrawing(p));
+    b.addEventListener("click", () => loadSavedDrawing(bytes));
     box.appendChild(b);
+  }
+  const from = $("dr-from");
+  from.innerHTML = "";
+  for (const id of allDeviceIds()) {
+    const c = document.createElement("button");
+    c.type = "button"; c.className = "dr-from-btn";
+    c.textContent = deviceName(id).replace(/^Ekran\s+/i, "");
+    c.addEventListener("click", () => saveFromScreen(id));
+    from.appendChild(c);
   }
 }
 
@@ -2672,12 +2761,15 @@ function openDraw(mode) {
   fillSelect($("dr-target"), [["all", "Oba ekrany"], ...allDeviceIds().map((id) => [id, deviceName(id)])], $("dr-target").value || "all");
   history.pushState({ draw: true }, "");
   show("view-draw");
+  galSubscribe(true);
+  galMigrate();
   renderDrawColor();
   setDrawMode(mode);
 }
 
 function closeDraw() {
   dr.open = false;
+  galSubscribe(false);
   show(state.openId ? "view-pulpit" : sendOpen ? "view-send" : "view-main");
 }
 
@@ -2701,11 +2793,7 @@ function publishDrawing(payload, okText) {
 }
 
 function sendDrawing() {
-  const px = drArt().px, bytes = new Uint8Array(px.length * 2);
-  px.forEach((c, i) => {
-    const v = ((c >> 19) & 31) << 11 | ((c >> 10) & 63) << 5 | ((c >> 3) & 31);
-    bytes[2 * i] = v & 255; bytes[2 * i + 1] = v >> 8;
-  });
+  const bytes = pxTo565(drArt().px);
   const hidden = dr.mode === "under" && state.sharedText && state.sharedText.text;
   publishDrawing(bytes, hidden ? "Wysłano – najpierw usuń wiadomość" : "Rysunek wysłany ✓");
 }
