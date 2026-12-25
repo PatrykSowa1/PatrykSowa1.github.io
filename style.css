@@ -463,3 +463,6 @@ select.text-in option { background: var(--panel-solid); }
 .sp-login { border: 0; border-radius: 999px; background: #1ed760; color: #000; font: inherit; font-weight: 700; font-size: 15px; padding: 13px 28px; cursor: pointer; }
 .sp-login:active { transform: scale(.97); }
 .sp-off { display: block; margin: 22px auto 0; border: 0; background: none; color: #8a8a8a; font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.upd-busy { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: .85em; font-weight: 600; color: var(--accent); }
+.upd-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: upd-spin .8s linear infinite; flex: none; }
+@keyframes upd-spin { to { transform: rotate(360deg); } }
