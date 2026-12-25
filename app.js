@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.5";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.6";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -516,6 +516,17 @@ function addWifi(all) {
 }
 
 // ---------- ręczna aktualizacja ekranu (ekrany z ota_auto = false) ----------
+
+// Ekrany z ręcznymi aktualizacjami: przy wejściu w Ustawienia niech od razu sprawdzą nową wersję
+// (bez instalacji - ponowne "ota_auto: false" budzi samo sprawdzenie), żeby przycisk nie czekał 30 minut.
+let askedUpdatesAt = 0;
+function askManualUpdates() {
+  if (!state.client || !state.connected || Date.now() - askedUpdatesAt < 60000) return;
+  askedUpdatesAt = Date.now();
+  for (const [id, d] of Object.entries(state.devices)) {
+    if (d && d.online && d.ota_auto === false) state.client.publish(`pm/dev/${id}/cmd`, JSON.stringify({ cmd: "ota_auto", on: false }), { qos: 1 });
+  }
+}
 
 function updateOne(id, ver) {
   if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
@@ -2864,7 +2875,7 @@ function init() {
   applyTheme();  // kolor zapamiętany dla ostatnio wybranego ekranu - od razu, bez mignięcia
   $("app-version").textContent = APP_VERSION;
   $("app-version-2").textContent = APP_VERSION + (STANDALONE ? " · z ikony" : " · w przeglądarce");
-  $("btn-settings").addEventListener("click", () => { renderDevices(); renderScheduleSummary(); renderTheme(); show("view-settings"); });
+  $("btn-settings").addEventListener("click", () => { askManualUpdates(); renderDevices(); renderScheduleSummary(); renderTheme(); show("view-settings"); });
   $("btn-back").addEventListener("click", () => show("view-main"));
   $("btn-pulpit-back").addEventListener("click", () => history.back());  // -> popstate -> closePulpit
   $("pulpit-on").addEventListener("change", (e) => {
