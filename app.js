@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.2";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.3";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -441,6 +441,14 @@ function renderDevices() {
       ? `Online · wersja ${d.version || "?"}${d.temp_board ? ` · ${d.temp_board.toFixed(1)} °C` : ""}`
       : "Offline";
     li.querySelector(".dot").classList.toggle("on", !!(d && d.online));
+    if (d && d.online && d.ota_auto === false && d.ota_avail) {  // ten ekran aktualizuje się tylko przyciskiem
+      const up = document.createElement("button");
+      up.type = "button";
+      up.className = "upd-btn";
+      up.textContent = `Aktualizuj do ${d.ota_avail}`;
+      up.addEventListener("click", (e) => { e.stopPropagation(); updateOne(id, d.ota_avail); });
+      li.querySelector(".item-body").appendChild(up);
+    }
     li.addEventListener("click", () => { selectDevice(id); toast(`Sterujesz: ${deviceName(id)}`); });
     ul.appendChild(li);
   }
@@ -505,9 +513,20 @@ function addWifi(all) {
 
 // ---------- ręczna aktualizacja programu na wszystkich ekranach ----------
 
+function updateOne(id, ver) {
+  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+  if (!confirm(`Zaktualizować ${deviceName(id)} do ${ver}?\nNie odłączaj ekranu przez 2 minuty.`)) return;
+  state.client.publish(`pm/dev/${id}/cmd`, JSON.stringify({ cmd: "ota_check" }), { qos: 1 }, (err) => {
+    toast(err ? "Nie udało się wysłać" : `${deviceName(id)}: aktualizacja ✓`);
+  });
+}
+
 function updateAll() {
   if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
-  const ids = [...new Set([...Object.keys(KNOWN), ...Object.keys(state.devices)])];
+  // ekrany z ręcznymi aktualizacjami pomijamy - mają własny przycisk na liście ekranów
+  const ids = [...new Set([...Object.keys(KNOWN), ...Object.keys(state.devices)])]
+    .filter((id) => !(state.devices[id] && state.devices[id].ota_auto === false));
+  if (!ids.length) { toast("Brak ekranów do sprawdzenia"); return; }
   let left = ids.length, failed = 0;
   for (const id of ids) {
     state.client.publish(`pm/dev/${id}/cmd`, JSON.stringify({ cmd: "ota_check" }), { qos: 1 }, (err) => {
