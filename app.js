@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.8";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.9";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -19,6 +19,7 @@ const PULPITS = {
   odliczanie: { name: "Odliczanie",     desc: "Czas do wybranej daty" },
   pogoda:  { name: "Pogoda",            desc: "Teraz, dziś i jutro" },
   efekty:  { name: "Efekty",            desc: "Kolorowe animacje" },
+  spotify: { name: "Spotify",           desc: "Co gra u drugiej osoby" },
 };
 // Ikony pulpitów (Material Icons, 24x24) i kolor kafelka
 const ICONS = {
@@ -28,13 +29,14 @@ const ICONS = {
   qr: ["#b07cff", "M3 11h8V3H3v8zm2-6h4v4H5V5zm-2 16h8v-8H3v8zm2-6h4v4H5v-4zm8-12v8h8V3h-8zm6 6h-4V5h4v4zm0 10h2v2h-2zm-6-6h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2zm2 2h2v2h-2zm2-2h2v2h-2zm0-4h2v2h-2zm2 2h2v2h-2z"],
   odliczanie: ["#ffb02e", "M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6zm10 14.5V20H8v-3.5l4-4 4 4zm-4-5-4-4V4h8v3.5l-4 4z"],
   pogoda: ["#2ec8e6", "M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"],
+  spotify: ["#1ed760", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.6 14.4a.62.62 0 0 1-.86.2c-2.35-1.43-5.3-1.76-8.79-.96a.62.62 0 1 1-.28-1.21c3.81-.87 7.08-.5 9.72 1.11.29.18.39.57.21.86zm1.22-2.73a.78.78 0 0 1-1.07.26c-2.69-1.65-6.8-2.13-9.98-1.17a.78.78 0 0 1-.45-1.49c3.64-1.1 8.16-.57 11.24 1.33.37.22.48.7.26 1.07zm.11-2.84C14.7 8.92 9.4 8.75 6.33 9.68a.94.94 0 1 1-.54-1.8c3.53-1.07 9.39-.86 13.1 1.34a.94.94 0 0 1-.96 1.61z"],
   efekty: ["#ff8a3d", "M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"],
 };
 function iconTile(id) {
   const [c, d] = ICONS[id] || ["#888", ""];
   return `<span class="ico" style="--ic:${c}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg></span>`;
 }
-const DEFAULT_ORDER = ["zegar", "wynik", "zdjecie", "qr", "pogoda", "odliczanie", "efekty"];
+const DEFAULT_ORDER = ["zegar", "wynik", "zdjecie", "qr", "pogoda", "odliczanie", "efekty", "spotify"];
 
 // Znane ekrany - nazwy przyjazne dla ludzi
 const KNOWN = { "6474": "Ekran niebieski", "6300": "Ekran różowy" };
@@ -401,7 +403,7 @@ function setupSortable() {
 }
 
 // Nazwa pulpitu ze stanu ekranu ("ZEGAR", "KOD QR"...) -> nazwa w aplikacji małymi literami
-const SCREEN_NAMES = { "ZEGAR": "zegar", "WYNIK": "wynik meczu", "ZDJĘCIE": "zdjęcie", "KOD QR": "kod QR", "POGODA": "pogodę", "ODLICZANIE": "odliczanie", "EFEKTY": "efekty" };
+const SCREEN_NAMES = { "ZEGAR": "zegar", "WYNIK": "wynik meczu", "ZDJĘCIE": "zdjęcie", "KOD QR": "kod QR", "POGODA": "pogodę", "ODLICZANIE": "odliczanie", "EFEKTY": "efekty", "SPOTIFY": "Spotify" };
 
 function renderHeader() {
   const d = state.device ? state.devices[state.device] : null;
@@ -2935,7 +2937,7 @@ function closeSpotify() {
   sp.open = false;
   clearInterval(sp.timer);
   spSubscribe(false);
-  show("view-main");
+  show(state.openId ? "view-pulpit" : "view-main");
 }
 
 const spTime = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
@@ -3192,7 +3194,7 @@ function init() {
   $("btn-alerts").addEventListener("click", openAlerts);
   $("btn-cat-yt").addEventListener("click", () => openCat("yt"));
   $("btn-cat-teams").addEventListener("click", () => openCat("teams"));
-  $("btn-cat-spotify").addEventListener("click", openSpotify);
+  $("btn-sp-open").addEventListener("click", openSpotify);
   $("btn-sp-back").addEventListener("click", () => history.back());  // -> popstate -> closeSpotify
   $("sp-tab-0").addEventListener("click", () => { sp.tab = 0; renderSpotify(); });
   $("sp-tab-1").addEventListener("click", () => { sp.tab = 1; renderSpotify(); });
