@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.3";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.4";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -511,7 +511,7 @@ function addWifi(all) {
   $("wifi-pass").value = "";
 }
 
-// ---------- ręczna aktualizacja programu na wszystkich ekranach ----------
+// ---------- ręczna aktualizacja ekranu (ekrany z ota_auto = false) ----------
 
 function updateOne(id, ver) {
   if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
@@ -521,20 +521,6 @@ function updateOne(id, ver) {
   });
 }
 
-function updateAll() {
-  if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
-  // ekrany z ręcznymi aktualizacjami pomijamy - mają własny przycisk na liście ekranów
-  const ids = [...new Set([...Object.keys(KNOWN), ...Object.keys(state.devices)])]
-    .filter((id) => !(state.devices[id] && state.devices[id].ota_auto === false));
-  if (!ids.length) { toast("Brak ekranów do sprawdzenia"); return; }
-  let left = ids.length, failed = 0;
-  for (const id of ids) {
-    state.client.publish(`pm/dev/${id}/cmd`, JSON.stringify({ cmd: "ota_check" }), { qos: 1 }, (err) => {
-      if (err) failed++;
-      if (--left === 0) toast(failed ? "Nie udało się wysłać do wszystkich ekranów" : "Ekrany sprawdzają aktualizacje ✓");
-    });
-  }
-}
 
 // ---------- harmonogram jasności ----------
 
@@ -2446,6 +2432,74 @@ function saveDrawing() {
   try { localStorage.setItem(`pm_draw_${dr.mode}`, JSON.stringify(Array.from(drArt().px))); } catch (e) { /* brak miejsca */ }
 }
 
+// Zapisane rysunki (w tym telefonie), osobno dla całego ekranu i spod zegara. Piksele RGB 24-bit w base64.
+const DRAW_SAVED_MAX = 12;
+const savedKey = () => `pm_draw_saved_${dr.mode}`;
+function savedList() {
+  try { const a = JSON.parse(localStorage.getItem(savedKey()) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+}
+function pxToB64(px) {
+  const b = new Uint8Array(px.length * 3);
+  px.forEach((c, i) => { b[3 * i] = (c >> 16) & 255; b[3 * i + 1] = (c >> 8) & 255; b[3 * i + 2] = c & 255; });
+  let s = "";
+  for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+  return btoa(s);
+}
+function b64ToPx(s, n) {
+  let bin;
+  try { bin = atob(s); } catch (e) { return null; }
+  if (bin.length !== n * 3) return null;
+  const px = new Uint32Array(n);
+  for (let i = 0; i < n; i++) px[i] = bin.charCodeAt(3 * i) << 16 | bin.charCodeAt(3 * i + 1) << 8 | bin.charCodeAt(3 * i + 2);
+  return px;
+}
+function saveDrawingCopy() {
+  const px = drArt().px;
+  if (px.every((c) => !c)) { toast("Pusty rysunek"); return; }
+  const list = savedList(), p = pxToB64(px);
+  if (list.includes(p)) { toast("Już zapisany"); return; }
+  if (list.length >= DRAW_SAVED_MAX) { toast(`Maks. ${DRAW_SAVED_MAX} – usuń któryś`); return; }
+  list.unshift(p);
+  try { localStorage.setItem(savedKey(), JSON.stringify(list)); } catch (e) { toast("Brak miejsca w telefonie"); return; }
+  renderSaved();
+  toast("Zapisano ✓");
+}
+function loadSavedDrawing(p) {
+  const px = b64ToPx(p, DRAW_W * drH());
+  if (!px) return;
+  const before = drArt().px.slice();
+  drArt().px.set(px);
+  drawCommit(before);  // "Cofnij" wraca do tego, co było narysowane
+  renderDrawUi();
+  toast("Wczytano – możesz wysłać");
+}
+function deleteSavedDrawing(p) {
+  if (!confirm("Usunąć zapisany rysunek?")) return;
+  localStorage.setItem(savedKey(), JSON.stringify(savedList().filter((x) => x !== p)));
+  renderSaved();
+}
+function renderSaved() {
+  const box = $("dr-saved"), h = drH(), n = DRAW_W * h;
+  box.innerHTML = "";
+  for (const p of savedList()) {
+    const px = b64ToPx(p, n);
+    if (!px) continue;
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "dr-th"; b.setAttribute("aria-label", "Wczytaj rysunek");
+    const cv = document.createElement("canvas");
+    cv.width = DRAW_W; cv.height = h;
+    const ctx = cv.getContext("2d"), img = ctx.createImageData(DRAW_W, h);
+    px.forEach((c, i) => { img.data[4 * i] = c >> 16; img.data[4 * i + 1] = (c >> 8) & 255; img.data[4 * i + 2] = c & 255; img.data[4 * i + 3] = 255; });
+    ctx.putImageData(img, 0, 0);
+    const x = document.createElement("span");
+    x.className = "x"; x.textContent = "×"; x.setAttribute("aria-label", "Usuń");
+    x.addEventListener("click", (e) => { e.stopPropagation(); deleteSavedDrawing(p); });
+    b.append(cv, x);
+    b.addEventListener("click", () => loadSavedDrawing(p));
+    box.appendChild(b);
+  }
+}
+
 function drawDot(x, y, color) {
   const px = drArt().px, o = (dr.size - 1) >> 1;
   for (let j = y - o; j < y - o + dr.size; j++) {
@@ -2510,6 +2564,7 @@ function renderDrawUi() {
   $("dr-redo").disabled = !drArt().redo.length;
   renderDrawDelete();
   renderDraw();
+  renderSaved();
 }
 
 function drawTargets() {
@@ -2707,6 +2762,7 @@ function setupDraw() {
   $("dr-under").addEventListener("click", () => setDrawMode("under"));
   $("dr-target").addEventListener("change", renderDrawDelete);
   $("dr-send").addEventListener("click", sendDrawing);
+  $("dr-save").addEventListener("click", saveDrawingCopy);
   $("dr-delete").addEventListener("click", () => publishDrawing("0", "Rysunek usunięty ✓"));
   $("btn-draw-full").addEventListener("click", () => openDraw("full"));
   $("btn-draw-under").addEventListener("click", () => openDraw("under"));
@@ -2720,7 +2776,6 @@ function init() {
   applyTheme();  // kolor zapamiętany dla ostatnio wybranego ekranu - od razu, bez mignięcia
   $("app-version").textContent = APP_VERSION;
   $("app-version-2").textContent = APP_VERSION + (STANDALONE ? " · z ikony" : " · w przeglądarce");
-  $("btn-update").addEventListener("click", updateAll);
   $("btn-settings").addEventListener("click", () => { renderDevices(); renderScheduleSummary(); renderTheme(); show("view-settings"); });
   $("btn-back").addEventListener("click", () => show("view-main"));
   $("btn-pulpit-back").addEventListener("click", () => history.back());  // -> popstate -> closePulpit
