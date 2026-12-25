@@ -57,7 +57,8 @@ body::before {
   display: inline-flex; padding: 3px 10px 3px 8px; border-radius: 999px;
   background: var(--panel-2); border: 1px solid var(--line); color: var(--text); font-weight: 600;
 }
-.sub-other { margin: 6px 0 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#view-main .bar { flex-wrap: wrap; row-gap: 4px; }
+.sub-other { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
 .sub-other:empty { display: none; }
 
 .icon-btn {
@@ -466,3 +467,7 @@ select.text-in option { background: var(--panel-solid); }
 .upd-busy { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: .85em; font-weight: 600; color: var(--accent); }
 .upd-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: upd-spin .8s linear infinite; flex: none; }
 @keyframes upd-spin { to { transform: rotate(360deg); } }
+.sp-cover { position: relative; }
+.sp-ov { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 1px #000); }
+.sp-ov.pause { width: 34%; height: 40%; background: linear-gradient(90deg, #fff 0 36%, transparent 36% 64%, #fff 64% 100%); }
+.sp-ov.stop { width: 34%; height: 34%; background: #fff; }
