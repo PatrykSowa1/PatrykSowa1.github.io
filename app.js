@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.9";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.10";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -413,12 +413,12 @@ function renderHeader() {
   const others = [...new Set([...Object.keys(KNOWN), ...Object.keys(state.devices)])].filter((id) => id !== state.device);
   const parts = others.map((id) => {
     const o = state.devices[id];
-    const name = deviceName(id).toLowerCase();
+    const name = others.length > 1 ? deviceName(id) : "Drugi ekran";
     if (!o) return state.connected ? `${name}: brak danych` : "";
     if (!o.online) return `${name}: odłączony`;
     if (o.screen_off) return `${name}: wyłączony`;
-    if (o.dim_phase === "night" && o.pulpit === "ZEGAR") return `${name} pokazuje: zegar (tryb nocny)`;
-    return `${name} pokazuje: ${SCREEN_NAMES[o.pulpit] || (o.pulpit || "?").toLowerCase()}`;
+    if (o.dim_phase === "night" && o.pulpit === "ZEGAR") return `${name} pokazuje zegar (tryb nocny)`;
+    return `${name} pokazuje ${SCREEN_NAMES[o.pulpit] || (o.pulpit || "?").toLowerCase()}`;
   }).filter(Boolean);
   $("other-info").textContent = parts.join(" · ");
 }
@@ -2942,9 +2942,10 @@ function closeSpotify() {
 
 const spTime = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
+const SP_OWNERS = { "6474": "Patryk", "6300": "Magda" };  // imiona właścicieli ekranów
 function spName(id) {
   const d = sp.data[id];
-  return (d && d.u) || deviceName(id).replace(/^Ekran\s+/i, "").replace(/^./, (c) => c.toUpperCase());
+  return SP_OWNERS[id] || (d && d.u) || deviceName(id).replace(/^Ekran\s+/i, "").replace(/^./, (c) => c.toUpperCase());
 }
 
 // postęp utworu liczony w telefonie od chwili pomiaru (ekran wysyła stan tylko przy zmianach)
@@ -3004,7 +3005,7 @@ function renderSpotify() {
   const ids = spIds();
   for (let i = 0; i < 2; i++) {
     const t = $(`sp-tab-${i}`);
-    t.textContent = i === 1 ? "Moje" : spName(ids[0]);
+    t.textContent = spName(ids[i]);
     t.classList.toggle("on", sp.tab === i);
   }
   const id = ids[sp.tab], own = sp.tab === 1, d = sp.data[id];
@@ -3035,18 +3036,19 @@ function renderSpotify() {
     return;
   }
   const stale = d.on && d.ts && Date.now() - d.ts > 3 * 60 * 1000;  // ekran przestał wysyłać
-  const on = d.on && !stale;
+  const on = d.on && !stale, ended = !!d.end;
   if (d.img) spCoverColor(d.img);
   const bg = sp.bg[d.img];
   if (bg && bg !== "pending") card.style.setProperty("--sp-bg", bg);
   const top = spEl("div", "sp-top");
-  top.append(spEl("span", "", d.ty === "episode" ? "PODCAST" : "GRA TERAZ U"), spEl("b", "", spName(id)));
+  top.append(spEl("span", "", on ? (d.ty === "episode" ? "PODCAST U" : "GRA TERAZ U") : ended ? "OSTATNIO U" : "WSTRZYMANE U"), spEl("b", "", spName(id)));
   const cover = spEl("div", "sp-cover");
   if (d.img) {
     const im = spEl("img");
     im.src = d.img; im.alt = "";
     cover.appendChild(im);
   }
+  if (!on) cover.appendChild(spEl("div", ended ? "sp-ov stop" : "sp-ov pause"));  // jak na ekranie: pauza / stop
   const info = spEl("div", "sp-info");
   const txt = spEl("div", "sp-txt");
   txt.append(spEl("div", "sp-title", d.t), spEl("div", "sp-artist", d.a || d.al || ""));
@@ -3065,7 +3067,7 @@ function renderSpotify() {
   const cur = spEl("span", "", spTime(p));
   cur.id = "sp-cur";
   times.append(cur, spEl("span", "", d.d ? spTime(d.d) : ""));
-  const state_ = spEl("div", "sp-state" + (on ? " on" : ""), on ? "Odtwarzanie" : stale ? "Brak nowych danych" : "Wstrzymane");
+  const state_ = spEl("div", "sp-state" + (on ? " on" : ""), on ? "Odtwarzanie" : ended ? "Nic nie gra" : stale ? "Brak nowych danych" : "Wstrzymane");
   card.append(top, cover, info, bar, times, state_);
   if (d.al && d.ty !== "episode") card.appendChild(spEl("div", "sp-album", d.al));
   if (own) card.appendChild(spOffBtn(id));
