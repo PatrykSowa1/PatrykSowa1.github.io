@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.15";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.16";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -451,9 +451,10 @@ function renderDevices() {
       : "Offline";
     li.querySelector(".dot").classList.toggle("on", !!(d && d.online));
     const up0 = updating[id];
-    if (up0 && d && d.version === up0.ver) {  // ekran wrócił z nową wersją
+    // ekran wrócił z inną wersją niż przed aktualizacją (może być nowsza niż na przycisku - pobiera najnowszą)
+    if (up0 && d && d.version && d.version !== up0.from) {
       delete updating[id];
-      toast(`${deviceName(id)}: zaktualizowano do ${up0.ver} ✓`);
+      toast(`${deviceName(id)}: zaktualizowano do ${d.version} ✓`);
     } else if (up0 && Date.now() - up0.at > UPD_TIMEOUT) {
       delete updating[id];  // nie udało się - przycisk wraca
       toast(`${deviceName(id)}: aktualizacja się nie udała`);
@@ -462,7 +463,7 @@ function renderDevices() {
       const w = document.createElement("div");
       w.className = "upd-busy";
       w.innerHTML = '<span class="upd-spin"></span>';
-      w.append(`Aktualizuję do ${updating[id].ver}… nie odłączaj`);
+      w.append("Aktualizuję… nie odłączaj");
       li.querySelector(".item-body").appendChild(w);
     } else if (d && d.online && d.ota_auto === false && d.ota_avail) {  // ten ekran aktualizuje się tylko przyciskiem
       const up = document.createElement("button");
@@ -552,7 +553,7 @@ const UPD_TIMEOUT = 5 * 60 * 1000;
 function updateOne(id, ver) {
   if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
   if (!confirm(`Zaktualizować ${deviceName(id)} do ${ver}?\nNie odłączaj ekranu przez 2 minuty.`)) return;
-  updating[id] = { ver, at: Date.now() };
+  updating[id] = { ver, from: (state.devices[id] || {}).version, at: Date.now() };
   renderDevices();
   state.client.publish(`pm/dev/${id}/cmd`, JSON.stringify({ cmd: "ota_check" }), { qos: 1 }, (err) => {
     if (!err) return;
