@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.12";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.13";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -1530,11 +1530,13 @@ function openPulpit(id) {
   if (id === "efekty") { fx.at = 0; fillFx(); }
   if (id === "odliczanie") fillOdliczanie();
   if (id === "wynik") fillWynik();
+  if (id === "spotify") openSpotify();
   history.pushState({ pulpit: id }, "");  // żeby systemowe "wstecz" wracało do listy, a nie zamykało aplikację
   show("view-pulpit");
 }
 
 function closePulpit() {
+  if (sp.open) closeSpotify();
   state.openId = null;
   show("view-main");
 }
@@ -2077,7 +2079,7 @@ function cmdAll(obj, okText) {
 }
 
 function show(view) {
-  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-yt", "view-teams", "view-send", "view-live", "view-draw", "view-spotify", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
+  for (const v of ["view-main", "view-settings", "view-pulpit", "view-schedule", "view-alerts", "view-yt", "view-teams", "view-send", "view-live", "view-draw", "view-nokey"]) $(v).classList.toggle("hidden", v !== view);
   window.scrollTo(0, 0);
 }
 
@@ -2922,12 +2924,11 @@ function spMessage(id, data) {
   if (sp.open) renderSpotify();
 }
 
+// podgląd jest od razu w opcjach aplikacji ekranu "Spotify" (pod "Pokaż na wszystkich ekranach")
 function openSpotify() {
   sp.open = true;
   sp.tab = 0;
   spSubscribe(true);
-  history.pushState({ spotify: true }, "");
-  show("view-spotify");
   renderSpotify();
   clearInterval(sp.timer);
   sp.timer = setInterval(spTick, 1000);
@@ -2937,7 +2938,6 @@ function closeSpotify() {
   sp.open = false;
   clearInterval(sp.timer);
   spSubscribe(false);
-  show(state.openId ? "view-pulpit" : "view-main");
 }
 
 const spTime = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
@@ -3129,7 +3129,7 @@ async function spHandleRedirect() {
   state.client.publish(`pm/dev/${pk.dev}/cmd`, JSON.stringify({ cmd: "spotify_token", rt, cid: SPOTIFY_CLIENT_ID }), { qos: 1 }, (err) => {
     toast(err ? "Nie udało się wysłać do ekranu" : "Spotify połączone ✓");
   });
-  if (!sp.open) openSpotify();
+  if (state.openId !== "spotify") openPulpit("spotify");
   sp.tab = 1;
   renderSpotify();
 }
@@ -3196,8 +3196,6 @@ function init() {
   $("btn-alerts").addEventListener("click", openAlerts);
   $("btn-cat-yt").addEventListener("click", () => openCat("yt"));
   $("btn-cat-teams").addEventListener("click", () => openCat("teams"));
-  $("btn-sp-open").addEventListener("click", openSpotify);
-  $("btn-sp-back").addEventListener("click", () => history.back());  // -> popstate -> closeSpotify
   $("sp-tab-0").addEventListener("click", () => { sp.tab = 0; renderSpotify(); });
   $("sp-tab-1").addEventListener("click", () => { sp.tab = 1; renderSpotify(); });
   spHandleRedirect();
@@ -3225,7 +3223,6 @@ function init() {
   window.addEventListener("hashchange", () => { if (location.hash.length > 1) location.reload(); });
   window.addEventListener("popstate", () => {
     if (dr.open) closeDraw();
-    else if (sp.open) closeSpotify();
     else if (cat) closeCat();
     else if (state.openId) closePulpit();
     else if (sendOpen) closeSend();
