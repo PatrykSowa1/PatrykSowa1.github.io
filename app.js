@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.11";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.12";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -1485,24 +1485,6 @@ function renderUnder() {
     const s = $(`under-${k}s`);
     if (document.activeElement !== s) s.value = underSec(d, i);  // nie nadpisuj w trakcie wpisywania
   }
-  renderInfo();
-}
-// Linijka z datą: data na zmianę ze Spotify drugiej osoby
-function infoSec(d, i) { return Array.isArray(d.info_s) && d.info_s[i] >= 1 ? d.info_s[i] : 10; }
-function renderInfo() {
-  const d = state.devices[state.device] || {};
-  $("info-sp").checked = !!((Number.isFinite(d.info) ? d.info : 0) & 1);
-  ["info-ds", "info-ss"].forEach((id, i) => { const s = $(id); if (document.activeElement !== s) s.value = infoSec(d, i); });
-}
-function sendInfo() {
-  const d = state.devices[state.device] || {};
-  const secs = ["info-ds", "info-ss"].map((id, i) => {
-    const s = $(id), n = parseInt(s.value, 10), v = n >= 1 ? Math.min(n, 3600) : infoSec(d, i);
-    s.value = v; return v;
-  });
-  const sp = $("info-sp").checked;
-  if (state.connected) { d.info = sp ? 1 : 0; d.info_s = secs; }
-  sendCmd({ cmd: "info", sp, ds: secs[0], ss: secs[1] }, "Zapisano ✓");
 }
 function sendUnder() {
   const d = state.devices[state.device] || {};
@@ -2351,13 +2333,6 @@ function setupSend() {
     }
   });
   $("sd-send").addEventListener("click", sendToScreen);
-  $("info-sp").addEventListener("change", sendInfo);
-  for (const id of ["info-ds", "info-ss"]) {
-    const s = $(id);
-    s.addEventListener("change", sendInfo);
-    s.addEventListener("focus", () => s.select());
-    s.addEventListener("keydown", (e) => { if (e.key === "Enter") s.blur(); });
-  }
   for (const [k] of UNDER) {
     const s = $(`under-${k}s`);
     $("under-" + k).addEventListener("change", sendUnder);
