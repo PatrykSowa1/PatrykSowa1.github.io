@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.13";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.14";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -3268,4 +3268,26 @@ function init() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
+// TYMCZASOWE logo7: rysowanie małego logo Spotify 7x7 (wynik na pm/shared/logo7, odczyta go programista)
+function logo7Init() {
+  const start = [" GGGGG ", "GKKKKGG", "GGGGGKG", "GKKKGGG", "GGGGGGG", "GGGKKGG", " GGGGG "];
+  const box = $("logo7");
+  for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-label", `Piksel ${x + 1}, ${y + 1}`);
+    if (start[y][x] === "G") b.classList.add("on");
+    b.addEventListener("click", () => b.classList.toggle("on"));
+    box.appendChild(b);
+  }
+  $("logo7-send").addEventListener("click", () => {
+    const cells = [...box.children];
+    const rows = [0, 1, 2, 3, 4, 5, 6].map((y) => cells.slice(y * 7, y * 7 + 7).map((c) => (c.classList.contains("on") ? "G" : ".")).join(""));
+    if (!state.client || !state.connected) { toast("Brak połączenia z serwerem"); return; }
+    state.client.publish("pm/shared/logo7", JSON.stringify({ rows, t: Date.now() }), { qos: 1, retain: true }, (err) => toast(err ? "Nie udało się wysłać" : "Wysłano ✓"));
+  });
+}
+// /TYMCZASOWE logo7
+
 init();
+logo7Init();
