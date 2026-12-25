@@ -421,3 +421,5 @@ select.text-in option { background: var(--panel-solid); }
 .fold .row-name { flex: 1; }
 .fold i { font-style: normal; font-size: 22px; line-height: 1; color: var(--muted); transition: transform .2s; }
 .fold[aria-expanded="true"] i { transform: rotate(90deg); }
+
+.upd-btn { display: block; margin-top: 6px; padding: 6px 12px; border-radius: 10px; border: 0; background: var(--accent); color: var(--on-accent); font: inherit; font-size: .85em; font-weight: 600; cursor: pointer; }
