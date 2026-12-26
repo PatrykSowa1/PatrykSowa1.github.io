@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.18";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.19";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -1746,9 +1746,18 @@ function cdAlertsNow() {
   return Array.isArray(c.al) ? c.al.filter((m) => CD_ALERTS.some(([v]) => v === m)) : [];
 }
 
-function cdObj(extra) {
+// lista odliczań: [{t, title, hms, up}] (stary zapis: jedno odliczanie w polach t/title/hms)
+const CD_MAX = 10;
+const cd = { tab: 0, edit: -1 };
+function cdList() {
   const c = state.countdown || {};
-  return Object.assign({ t: c.t || 0, hms: c.hms !== false, title: c.title || "", al: cdAlertsNow() }, extra);
+  if (Array.isArray(c.list)) return c.list.filter((x) => x && x.t > 0).map((x) => ({ t: x.t, title: x.title || "", hms: x.hms !== false, up: !!x.up }));
+  return c.t ? [{ t: c.t, title: c.title || "", hms: c.hms !== false, up: false }] : [];
+}
+// zapis: lista + pola pierwszego odliczania "do daty" dla ekranów ze starszą wersją
+function cdSave(list, al, okText) {
+  const first = list.find((x) => !x.up) || { t: 0, title: "", hms: true };
+  sendCountdown({ list, al, t: first.t, title: first.title, hms: first.hms }, okText);
 }
 
 // kolory i dźwięk alertów odliczania (rodzaj "odliczanie" we wspólnej konfiguracji alertów)
@@ -1788,28 +1797,74 @@ function renderCdAlerts() {
       const al = cdAlertsNow().filter((x) => x !== m);
       if (inp.checked) al.push(m);
       al.sort((a, b) => a - b);
-      sendCountdown(cdObj({ al }), inp.checked ? "Powiadomienie włączone ✓" : "Powiadomienie wyłączone");
+      cdSave(cdList(), al, inp.checked ? "Powiadomienie włączone ✓" : "Powiadomienie wyłączone");
     });
     box.appendChild(lab);
   }
 }
 
+function cdDateStr(t) {
+  const d = new Date(t * 1000);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function cdResetForm() {
+  cd.edit = -1;
+  $("cd-title").value = "";
+  $("cd-date").value = "";
+  $("cd-hms").checked = cd.tab === 0;
+}
+
 function fillOdliczanie() {
-  const c = state.countdown || {};
   renderCdAlerts();
-  $("cd-hms").checked = c.hms !== false;
-  if (document.activeElement !== $("cd-title")) $("cd-title").value = c.title || "";
-  if (c.t) {
-    const d = new Date(c.t * 1000);
-    $("cd-date").value = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-    const left = c.t * 1000 - Date.now();
-    $("cd-info").textContent = left > 0
-      ? `${c.title ? c.title + " – " : ""}${d.toLocaleString("pl-PL", { dateStyle: "long", timeStyle: "short" })} (zostało ${Math.floor(left / 86400000)} dni)`
-      : `${c.title ? c.title + " – " : ""}${d.toLocaleString("pl-PL", { dateStyle: "long", timeStyle: "short" })} – już minęło`;
-  } else {
-    $("cd-date").value = "";
-    $("cd-info").textContent = "";
-  }
+  const list = cdList();
+  if (cd.edit >= list.length) cd.edit = -1;
+  for (let i = 0; i < 2; i++) $(`cd-tab-${i}`).classList.toggle("on", cd.tab === i);
+  $("cd-title").placeholder = cd.tab === 0 ? "Do czego? np. Wakacje" : "Od czego? np. Razem";
+  $("btn-cd-save").textContent = cd.edit >= 0 ? "Zapisz" : "Dodaj";
+  $("btn-cd-cancel").classList.toggle("hidden", cd.edit < 0);
+  $("cd-al-h").classList.toggle("hidden", cd.tab !== 0);
+  $("cd-al-card").classList.toggle("hidden", cd.tab !== 0);
+  const box = $("cd-list");
+  box.innerHTML = "";
+  list.forEach((x, i) => {
+    if (x.up !== (cd.tab === 1)) return;
+    const row = document.createElement("div");
+    row.className = "cd-row" + (cd.edit === i ? " edit" : "");
+    const txt = document.createElement("div");
+    txt.className = "cd-txt";
+    const b = document.createElement("b");
+    b.textContent = x.title || (x.up ? "Od daty" : "Do daty");
+    const sm = document.createElement("small");
+    sm.textContent = new Date(x.t * 1000).toLocaleString("pl-PL", { dateStyle: "long", timeStyle: "short" });
+    txt.append(b, sm);
+    const ms = x.up ? Date.now() - x.t * 1000 : x.t * 1000 - Date.now();
+    const n = document.createElement("span");
+    n.className = "cd-n";
+    n.textContent = ms < 0 ? (x.up ? "0 dni" : "już") : `${Math.floor(ms / 86400000)} dni`;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "cd-del";
+    del.textContent = "✕";
+    del.setAttribute("aria-label", "Usuń");
+    del.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!confirm(`Usunąć „${b.textContent}” ze wszystkich ekranów?`)) return;
+      const l = cdList();
+      l.splice(i, 1);
+      cdResetForm();
+      cdSave(l, cdAlertsNow(), "Usunięto");
+    });
+    row.addEventListener("click", () => {  // edycja
+      cd.edit = i;
+      $("cd-title").value = x.title;
+      $("cd-date").value = cdDateStr(x.t);
+      $("cd-hms").checked = x.hms;
+      fillOdliczanie();
+    });
+    row.append(txt, n, del);
+    box.appendChild(row);
+  });
 }
 
 function sendCountdown(obj, okText) {
@@ -1822,21 +1877,28 @@ function sendCountdown(obj, okText) {
 }
 
 function setupOdliczanie() {
+  for (let i = 0; i < 2; i++) {
+    $(`cd-tab-${i}`).addEventListener("click", () => {
+      if (cd.tab === i) return;
+      cd.tab = i;
+      cdResetForm();
+      fillOdliczanie();
+    });
+  }
   $("btn-cd-save").addEventListener("click", () => {
     const v = $("cd-date").value;
     if (!v) { toast("Wybierz datę i godzinę"); return; }
     const t = Math.floor(new Date(v).getTime() / 1000);  // czas lokalny telefonu -> sekundy UTC
     if (!t) { toast("Nieprawidłowa data"); return; }
-    sendCountdown(cdObj({ t, hms: $("cd-hms").checked, title: $("cd-title").value.trim() }), "Odliczanie zapisane ✓");
+    const l = cdList();
+    const item = { t, title: $("cd-title").value.trim(), hms: $("cd-hms").checked, up: cd.tab === 1 };
+    const editing = cd.edit >= 0 && cd.edit < l.length;
+    if (!editing && l.length >= CD_MAX) { toast(`Najwyżej ${CD_MAX} odliczań`); return; }
+    if (editing) l[cd.edit] = item; else l.push(item);
+    cdResetForm();
+    cdSave(l, cdAlertsNow(), editing ? "Zapisano ✓" : "Dodano ✓");
   });
-  $("cd-hms").addEventListener("change", () => {
-    const c = state.countdown || {};
-    if (c.t) sendCountdown(cdObj({ hms: $("cd-hms").checked }), $("cd-hms").checked ? "Minuty i sekundy włączone ✓" : "Tylko dni i godziny ✓");
-  });
-  $("btn-cd-clear").addEventListener("click", () => {
-    if (!confirm("Usunąć odliczanie ze wszystkich ekranów?")) return;
-    sendCountdown(cdObj({ t: 0, title: "" }), "Odliczanie usunięte");
-  });
+  $("btn-cd-cancel").addEventListener("click", () => { cdResetForm(); fillOdliczanie(); });
 }
 
 // ---------- pogoda ----------
