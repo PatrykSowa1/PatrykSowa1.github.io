@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.21";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.22";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -1777,11 +1777,50 @@ function renderCdAlertStyle() {
   box.append(prev, colors, fxSelect(cfg), snd);
 }
 
+function cdToggleRow(name, checked, onChange) {
+  const lab = document.createElement("label");
+  lab.className = "row-toggle";
+  const txt = document.createElement("span");
+  const nm = document.createElement("span");
+  nm.className = "row-name";
+  nm.textContent = name;
+  txt.appendChild(nm);
+  const sw = document.createElement("span");
+  sw.className = "switch";
+  const inp = document.createElement("input");
+  inp.type = "checkbox";
+  inp.checked = checked;
+  const sl = document.createElement("span");
+  sl.className = "slider";
+  sw.append(inp, sl);
+  lab.append(txt, sw);
+  inp.addEventListener("change", () => onChange(inp.checked));
+  return lab;
+}
+
 function renderCdAlerts() {
   renderCdAlertStyle();
   const box = $("cd-alerts");
   const on = cdAlertsNow();
   box.innerHTML = "";
+  if (cd.tab === 1) {  // od daty: powiadomienie w każdą rocznicę (o 10:00), osobno dla każdego odliczania
+    const list = cdList();
+    list.forEach((x, i) => {
+      if (!x.up) return;
+      box.appendChild(cdToggleRow(`${x.title || "Od daty"} – rocznica`, x.an, (v) => {
+        const l = cdList();
+        l[i].an = v;
+        cdSave(l, cdAlertsNow(), v ? "Powiadomienie włączone ✓" : "Powiadomienie wyłączone");
+      }));
+    });
+    if (!box.children.length) {
+      const p = document.createElement("p");
+      p.className = "row-desc";
+      p.textContent = "Brak odliczań od daty";
+      box.appendChild(p);
+    }
+    return;
+  }
   for (const [m, name] of CD_ALERTS) {
     const lab = document.createElement("label");
     lab.className = "row-toggle";
@@ -1824,7 +1863,6 @@ function cdResetForm() {
   $("cd-hms").checked = cd.tab === 0;
   $("cd-tot").checked = true;
   $("cd-dt").checked = true;
-  $("cd-an").checked = false;
 }
 
 function cdRenderForm() {
@@ -1833,7 +1871,6 @@ function cdRenderForm() {
   $("cd-tot-row").classList.toggle("hidden", !cd.ymd);
   // data nie mieści się pod minutami i sekundami (tryb "Dni")
   $("cd-dt-row").classList.toggle("hidden", !cd.ymd && $("cd-hms").checked);
-  $("cd-an-row").classList.toggle("hidden", cd.tab !== 1);
   for (const [id, label, key] of [["cd-cn", "Kolor cyfr", "cn"], ["cd-ct", "Kolor napisu", "ct"]]) {
     const box = $(id);
     if (box.contains(document.activeElement)) continue;  // nie przerywaj wyboru koloru
@@ -1850,8 +1887,6 @@ function fillOdliczanie() {
   $("cd-title").placeholder = cd.tab === 0 ? "Do czego? np. Wakacje" : "Od czego? np. Razem";
   $("btn-cd-save").textContent = cd.edit >= 0 ? "Zapisz" : "Dodaj";
   $("btn-cd-cancel").classList.toggle("hidden", cd.edit < 0);
-  $("cd-al-h").classList.toggle("hidden", cd.tab !== 0);
-  $("cd-al-card").classList.toggle("hidden", cd.tab !== 0);
   cdRenderForm();
   const box = $("cd-list");
   box.innerHTML = "";
@@ -1904,7 +1939,6 @@ function fillOdliczanie() {
       $("cd-hms").checked = x.hms;
       $("cd-tot").checked = x.tot;
       $("cd-dt").checked = x.dt;
-      $("cd-an").checked = x.an;
       fillOdliczanie();
     });
     row.append(handle, kind, txt, n, del);
@@ -1948,10 +1982,11 @@ function setupOdliczanie() {
     const t = Math.floor(new Date(v).getTime() / 1000);  // czas lokalny telefonu -> sekundy UTC
     if (!t) { toast("Nieprawidłowa data"); return; }
     const l = cdList();
-    const item = { t, title: $("cd-title").value.trim(), hms: $("cd-hms").checked, up: cd.tab === 1,
-      ymd: cd.ymd, tot: $("cd-tot").checked, dt: $("cd-dt").checked, an: cd.tab === 1 && $("cd-an").checked,
-      cn: hexToNum(cd.cn), ct: hexToNum(cd.ct) };
     const editing = cd.edit >= 0 && cd.edit < l.length;
+    const item = { t, title: $("cd-title").value.trim(), hms: $("cd-hms").checked, up: cd.tab === 1,
+      ymd: cd.ymd, tot: $("cd-tot").checked, dt: $("cd-dt").checked,
+      an: editing ? !!l[cd.edit].an && cd.tab === 1 : false,
+      cn: hexToNum(cd.cn), ct: hexToNum(cd.ct) };
     if (!editing && l.length >= CD_MAX) { toast(`Najwyżej ${CD_MAX} odliczań`); return; }
     if (editing) l[cd.edit] = item; else l.push(item);
     cdResetForm();
