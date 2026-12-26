@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.23";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.24";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -20,6 +20,7 @@ const PULPITS = {
   pogoda:  { name: "Pogoda",            desc: "Teraz, dziś i jutro" },
   efekty:  { name: "Efekty",            desc: "Kolorowe animacje" },
   spotify: { name: "Spotify",           desc: "Co gra u drugiej osoby" },
+  kot:     { name: "Kot",               desc: "Pokój Łatka" },
 };
 // Ikony pulpitów (Material Icons, 24x24) i kolor kafelka
 const ICONS = {
@@ -30,13 +31,14 @@ const ICONS = {
   odliczanie: ["#ffb02e", "M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6zm10 14.5V20H8v-3.5l4-4 4 4zm-4-5-4-4V4h8v3.5l-4 4z"],
   pogoda: ["#2ec8e6", "M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"],
   spotify: ["#1ed760", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.6 14.4a.62.62 0 0 1-.86.2c-2.35-1.43-5.3-1.76-8.79-.96a.62.62 0 1 1-.28-1.21c3.81-.87 7.08-.5 9.72 1.11.29.18.39.57.21.86zm1.22-2.73a.78.78 0 0 1-1.07.26c-2.69-1.65-6.8-2.13-9.98-1.17a.78.78 0 0 1-.45-1.49c3.64-1.1 8.16-.57 11.24 1.33.37.22.48.7.26 1.07zm.11-2.84C14.7 8.92 9.4 8.75 6.33 9.68a.94.94 0 1 1-.54-1.8c3.53-1.07 9.39-.86 13.1 1.34a.94.94 0 0 1-.96 1.61z"],
+  kot: ["#ff9ec7", "M4.5 7a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zm4.5-4a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zm6 0a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zm4.5 4a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zm-2.16 7.86c-.87-1.02-1.6-1.89-2.48-2.91-.46-.54-1.05-1.08-1.75-1.32-.11-.04-.22-.07-.33-.09-.25-.04-.52-.04-.78-.04s-.53 0-.79.05c-.11.02-.22.05-.33.09-.7.24-1.28.78-1.75 1.32-.87 1.02-1.6 1.89-2.48 2.91-1.31 1.31-2.92 2.76-2.62 4.79.29 1.02 1.02 2.03 2.33 2.32.73.15 3.06-.44 5.54-.44h.18c2.48 0 4.81.58 5.54.44 1.31-.29 2.04-1.31 2.33-2.32.31-2.04-1.3-3.49-2.61-4.8z"],
   efekty: ["#ff8a3d", "M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"],
 };
 function iconTile(id) {
   const [c, d] = ICONS[id] || ["#888", ""];
   return `<span class="ico" style="--ic:${c}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg></span>`;
 }
-const DEFAULT_ORDER = ["zegar", "wynik", "zdjecie", "qr", "pogoda", "odliczanie", "efekty", "spotify"];
+const DEFAULT_ORDER = ["zegar", "wynik", "zdjecie", "qr", "pogoda", "odliczanie", "efekty", "spotify", "kot"];
 
 // Znane ekrany - nazwy przyjazne dla ludzi
 const KNOWN = { "6474": "Ekran niebieski", "6300": "Ekran różowy" };
