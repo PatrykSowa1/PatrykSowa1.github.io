@@ -242,8 +242,13 @@
       <!-- Odliczanie -->
       <div class="opts hidden" data-for="odliczanie">
         <h2>Odliczanie <span class="tag">oba ekrany</span></h2>
+        <div class="seg-row">
+          <button type="button" id="cd-tab-0" class="seg-btn">Do daty</button>
+          <button type="button" id="cd-tab-1" class="seg-btn">Od daty</button>
+        </div>
+        <div id="cd-list" class="cd-list"></div>
         <div class="card stack">
-          <input id="cd-title" class="text-in" type="text" maxlength="30" placeholder="Do czego? np. Wakacje">
+          <input id="cd-title" class="text-in" type="text" maxlength="30">
           <input id="cd-date" class="text-in" type="datetime-local">
           <label class="row-toggle">
             <span>
@@ -251,12 +256,11 @@
             </span>
             <span class="switch"><input type="checkbox" id="cd-hms" checked><span class="slider"></span></span>
           </label>
-          <button id="btn-cd-save" class="primary" type="button">Zapisz odliczanie</button>
-          <p id="cd-info" class="row-desc"></p>
-          <button id="btn-cd-clear" class="danger" type="button">Usuń odliczanie</button>
+          <button id="btn-cd-save" class="primary" type="button">Dodaj</button>
+          <button id="btn-cd-cancel" class="file-btn hidden" type="button">Anuluj</button>
         </div>
-        <h2>Powiadomienia</h2>
-        <div class="card stack">
+        <h2 id="cd-al-h">Powiadomienia</h2>
+        <div id="cd-al-card" class="card stack">
           <div id="cd-alerts" class="stack"></div>
           <div id="cd-alert-style" class="stack"></div>
         </div>
