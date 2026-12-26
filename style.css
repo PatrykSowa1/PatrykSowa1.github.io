@@ -472,3 +472,11 @@ select.text-in option { background: var(--panel-solid); }
 .sp-ov.pause { width: 34%; height: 40%; background: linear-gradient(90deg, #fff 0 36%, transparent 36% 64%, #fff 64% 100%); }
 .sp-ov.stop { width: 34%; height: 34%; background: #fff; }
 .sp-tabs { margin-top: 14px; }
+.cd-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.cd-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--card, #15171c); border: 1px solid var(--line); cursor: pointer; }
+.cd-row.edit { border-color: var(--accent); }
+.cd-row .cd-txt { flex: 1; min-width: 0; }
+.cd-row b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cd-row small { color: var(--muted); }
+.cd-row .cd-n { font-weight: 800; font-size: 18px; color: #ffb040; white-space: nowrap; }
+.cd-row .cd-del { width: 34px; height: 34px; border-radius: 50%; border: 0; background: transparent; color: var(--muted); font-size: 18px; cursor: pointer; }
