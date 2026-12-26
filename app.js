@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.19";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.20";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -1748,11 +1748,17 @@ function cdAlertsNow() {
 
 // lista odliczań: [{t, title, hms, up}] (stary zapis: jedno odliczanie w polach t/title/hms)
 const CD_MAX = 10;
-const cd = { tab: 0, edit: -1 };
+const CD_CN = "#ffb040", CD_CT = "#c8c8c8";  // domyślne kolory: cyfry, napis (jak na ekranie)
+const cd = { tab: 0, edit: -1, ymd: false, cn: CD_CN, ct: CD_CT, sortable: null };
+const hexToNum = (h) => parseInt(h.slice(1), 16);
+const numToHex = (n, def) => (Number.isFinite(n) ? "#" + (n & 0xffffff).toString(16).padStart(6, "0") : def);
 function cdList() {
   const c = state.countdown || {};
-  if (Array.isArray(c.list)) return c.list.filter((x) => x && x.t > 0).map((x) => ({ t: x.t, title: x.title || "", hms: x.hms !== false, up: !!x.up }));
-  return c.t ? [{ t: c.t, title: c.title || "", hms: c.hms !== false, up: false }] : [];
+  const items = Array.isArray(c.list) ? c.list : c.t ? [{ t: c.t, title: c.title, hms: c.hms }] : [];
+  return items.filter((x) => x && x.t > 0).map((x) => ({
+    t: x.t, title: x.title || "", hms: x.hms !== false, up: !!x.up, ymd: !!x.ymd, tot: !!x.tot,
+    cn: Number.isFinite(x.cn) ? x.cn : hexToNum(CD_CN), ct: Number.isFinite(x.ct) ? x.ct : hexToNum(CD_CT),
+  }));
 }
 // zapis: lista + pola pierwszego odliczania "do daty" dla ekranów ze starszą wersją
 function cdSave(list, al, okText) {
@@ -1810,9 +1816,25 @@ function cdDateStr(t) {
 
 function cdResetForm() {
   cd.edit = -1;
+  cd.ymd = false;
+  cd.cn = CD_CN;
+  cd.ct = CD_CT;
   $("cd-title").value = "";
   $("cd-date").value = "";
   $("cd-hms").checked = cd.tab === 0;
+  $("cd-tot").checked = true;
+}
+
+function cdRenderForm() {
+  for (let i = 0; i < 2; i++) $(`cd-mode-${i}`).classList.toggle("on", cd.ymd === (i === 1));
+  $("cd-hms-row").classList.toggle("hidden", cd.ymd);
+  $("cd-tot-row").classList.toggle("hidden", !cd.ymd);
+  for (const [id, label, key] of [["cd-cn", "Kolor cyfr", "cn"], ["cd-ct", "Kolor napisu", "ct"]]) {
+    const box = $(id);
+    if (box.contains(document.activeElement)) continue;  // nie przerywaj wyboru koloru
+    box.innerHTML = "";
+    box.appendChild(colorPicker(label, cd[key], (v) => { cd[key] = v; }, (v) => { cd[key] = v; }));
+  }
 }
 
 function fillOdliczanie() {
@@ -1825,12 +1847,21 @@ function fillOdliczanie() {
   $("btn-cd-cancel").classList.toggle("hidden", cd.edit < 0);
   $("cd-al-h").classList.toggle("hidden", cd.tab !== 0);
   $("cd-al-card").classList.toggle("hidden", cd.tab !== 0);
+  cdRenderForm();
   const box = $("cd-list");
   box.innerHTML = "";
   list.forEach((x, i) => {
-    if (x.up !== (cd.tab === 1)) return;
     const row = document.createElement("div");
     row.className = "cd-row" + (cd.edit === i ? " edit" : "");
+    row.dataset.i = i;
+    const handle = document.createElement("span");
+    handle.className = "handle";
+    handle.textContent = "⠿";
+    handle.setAttribute("aria-label", "Przeciągnij, aby zmienić kolejność");
+    handle.addEventListener("click", (e) => e.stopPropagation());
+    const kind = document.createElement("span");
+    kind.className = "cd-kind";
+    kind.textContent = x.up ? "od" : "do";
     const txt = document.createElement("div");
     txt.className = "cd-txt";
     const b = document.createElement("b");
@@ -1857,14 +1888,31 @@ function fillOdliczanie() {
     });
     row.addEventListener("click", () => {  // edycja
       cd.edit = i;
+      cd.tab = x.up ? 1 : 0;
+      cd.ymd = x.ymd;
+      cd.cn = numToHex(x.cn, CD_CN);
+      cd.ct = numToHex(x.ct, CD_CT);
       $("cd-title").value = x.title;
       $("cd-date").value = cdDateStr(x.t);
       $("cd-hms").checked = x.hms;
+      $("cd-tot").checked = x.tot;
       fillOdliczanie();
     });
-    row.append(txt, n, del);
+    row.append(handle, kind, txt, n, del);
     box.appendChild(row);
   });
+  if (!cd.sortable && typeof Sortable !== "undefined") {  // kolejność kart na ekranie = kolejność na liście
+    cd.sortable = Sortable.create(box, {
+      handle: ".handle", animation: 160, ghostClass: "sortable-ghost", chosenClass: "sortable-chosen",
+      onEnd: () => {
+        const l = cdList();
+        const order = [...box.children].map((r) => +r.dataset.i);
+        if (order.every((v, k) => v === k)) return;
+        cdResetForm();
+        cdSave(order.map((k) => l[k]), cdAlertsNow(), "Kolejność zapisana ✓");
+      },
+    });
+  }
 }
 
 function sendCountdown(obj, okText) {
@@ -1891,7 +1939,8 @@ function setupOdliczanie() {
     const t = Math.floor(new Date(v).getTime() / 1000);  // czas lokalny telefonu -> sekundy UTC
     if (!t) { toast("Nieprawidłowa data"); return; }
     const l = cdList();
-    const item = { t, title: $("cd-title").value.trim(), hms: $("cd-hms").checked, up: cd.tab === 1 };
+    const item = { t, title: $("cd-title").value.trim(), hms: $("cd-hms").checked, up: cd.tab === 1,
+      ymd: cd.ymd, tot: $("cd-tot").checked, cn: hexToNum(cd.cn), ct: hexToNum(cd.ct) };
     const editing = cd.edit >= 0 && cd.edit < l.length;
     if (!editing && l.length >= CD_MAX) { toast(`Najwyżej ${CD_MAX} odliczań`); return; }
     if (editing) l[cd.edit] = item; else l.push(item);
@@ -1899,6 +1948,7 @@ function setupOdliczanie() {
     cdSave(l, cdAlertsNow(), editing ? "Zapisano ✓" : "Dodano ✓");
   });
   $("btn-cd-cancel").addEventListener("click", () => { cdResetForm(); fillOdliczanie(); });
+  for (let i = 0; i < 2; i++) $(`cd-mode-${i}`).addEventListener("click", () => { cd.ymd = i === 1; cdRenderForm(); });
 }
 
 // ---------- pogoda ----------
