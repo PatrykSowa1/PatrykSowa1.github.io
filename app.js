@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.20";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.21";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -1756,7 +1756,7 @@ function cdList() {
   const c = state.countdown || {};
   const items = Array.isArray(c.list) ? c.list : c.t ? [{ t: c.t, title: c.title, hms: c.hms }] : [];
   return items.filter((x) => x && x.t > 0).map((x) => ({
-    t: x.t, title: x.title || "", hms: x.hms !== false, up: !!x.up, ymd: !!x.ymd, tot: !!x.tot,
+    t: x.t, title: x.title || "", hms: x.hms !== false, up: !!x.up, ymd: !!x.ymd, tot: !!x.tot, dt: x.dt !== false, an: !!x.an,
     cn: Number.isFinite(x.cn) ? x.cn : hexToNum(CD_CN), ct: Number.isFinite(x.ct) ? x.ct : hexToNum(CD_CT),
   }));
 }
@@ -1823,12 +1823,17 @@ function cdResetForm() {
   $("cd-date").value = "";
   $("cd-hms").checked = cd.tab === 0;
   $("cd-tot").checked = true;
+  $("cd-dt").checked = true;
+  $("cd-an").checked = false;
 }
 
 function cdRenderForm() {
   for (let i = 0; i < 2; i++) $(`cd-mode-${i}`).classList.toggle("on", cd.ymd === (i === 1));
   $("cd-hms-row").classList.toggle("hidden", cd.ymd);
   $("cd-tot-row").classList.toggle("hidden", !cd.ymd);
+  // data nie mieści się pod minutami i sekundami (tryb "Dni")
+  $("cd-dt-row").classList.toggle("hidden", !cd.ymd && $("cd-hms").checked);
+  $("cd-an-row").classList.toggle("hidden", cd.tab !== 1);
   for (const [id, label, key] of [["cd-cn", "Kolor cyfr", "cn"], ["cd-ct", "Kolor napisu", "ct"]]) {
     const box = $(id);
     if (box.contains(document.activeElement)) continue;  // nie przerywaj wyboru koloru
@@ -1866,12 +1871,14 @@ function fillOdliczanie() {
     txt.className = "cd-txt";
     const b = document.createElement("b");
     b.textContent = x.title || (x.up ? "Od daty" : "Do daty");
+    b.style.color = numToHex(x.ct, CD_CT);  // kolory jak na ekranie
     const sm = document.createElement("small");
     sm.textContent = new Date(x.t * 1000).toLocaleString("pl-PL", { dateStyle: "long", timeStyle: "short" });
     txt.append(b, sm);
     const ms = x.up ? Date.now() - x.t * 1000 : x.t * 1000 - Date.now();
     const n = document.createElement("span");
     n.className = "cd-n";
+    n.style.color = numToHex(x.cn, CD_CN);
     n.textContent = ms < 0 ? (x.up ? "0 dni" : "już") : `${Math.floor(ms / 86400000)} dni`;
     const del = document.createElement("button");
     del.type = "button";
@@ -1896,6 +1903,8 @@ function fillOdliczanie() {
       $("cd-date").value = cdDateStr(x.t);
       $("cd-hms").checked = x.hms;
       $("cd-tot").checked = x.tot;
+      $("cd-dt").checked = x.dt;
+      $("cd-an").checked = x.an;
       fillOdliczanie();
     });
     row.append(handle, kind, txt, n, del);
@@ -1940,7 +1949,8 @@ function setupOdliczanie() {
     if (!t) { toast("Nieprawidłowa data"); return; }
     const l = cdList();
     const item = { t, title: $("cd-title").value.trim(), hms: $("cd-hms").checked, up: cd.tab === 1,
-      ymd: cd.ymd, tot: $("cd-tot").checked, cn: hexToNum(cd.cn), ct: hexToNum(cd.ct) };
+      ymd: cd.ymd, tot: $("cd-tot").checked, dt: $("cd-dt").checked, an: cd.tab === 1 && $("cd-an").checked,
+      cn: hexToNum(cd.cn), ct: hexToNum(cd.ct) };
     const editing = cd.edit >= 0 && cd.edit < l.length;
     if (!editing && l.length >= CD_MAX) { toast(`Najwyżej ${CD_MAX} odliczań`); return; }
     if (editing) l[cd.edit] = item; else l.push(item);
@@ -1949,6 +1959,7 @@ function setupOdliczanie() {
   });
   $("btn-cd-cancel").addEventListener("click", () => { cdResetForm(); fillOdliczanie(); });
   for (let i = 0; i < 2; i++) $(`cd-mode-${i}`).addEventListener("click", () => { cd.ymd = i === 1; cdRenderForm(); });
+  $("cd-hms").addEventListener("change", cdRenderForm);
 }
 
 // ---------- pogoda ----------
