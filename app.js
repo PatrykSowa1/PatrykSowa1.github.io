@@ -3,7 +3,7 @@
 // Łączy się z serwerem MQTT (EMQX) przez szyfrowany WebSocket i wysyła ustawienia do ekranów.
 // Dane dostępu przychodzą w linku / kodzie QR (#h=...&u=...&p=...&e=...) i zostają tylko w tym telefonie.
 
-const APP_VERSION = "0.10.22";  // przy zmianie ustaw to samo w version.json i sw.js
+const APP_VERSION = "0.10.23";  // przy zmianie ustaw to samo w version.json i sw.js
 const STORE_KEY = "pm_access";
 // Adres serwera i nazwa użytkownika nie są tajne - hasło przychodzi z kodu QR na ekranie
 const DEFAULT_HOST = "g1277a37.ala.eu-central-1.emqxsl.com";
@@ -268,8 +268,8 @@ function selectDevice(id) {
   if (state.client && state.device) state.client.unsubscribe(`pm/dev/${state.device}/pulpits`);
   state.device = id;
   localStorage.setItem(DEVICE_KEY, id);
-  state.items = DEFAULT_ORDER.map((p) => ({ id: p, on: true }));
   state.haveConfig = false;
+  if (!loadItems(id)) listWait();
   if (state.client && state.connected) state.client.subscribe(`pm/dev/${id}/pulpits`, { qos: 1 });
   renderList();
   renderHeader();
@@ -313,8 +313,43 @@ function renderTheme() {
   renderSwatches("theme-row", cur, setTheme, (c) => applyTheme(c));
 }
 
+// Kolejność aplikacji zapamiętana w telefonie: przy starcie od razu właściwa (serwer potwierdza chwilę później)
+const ITEMS_KEY = (id) => `pm_pulpits_${id}`;
+function cachedItems(id) {
+  try {
+    const d = JSON.parse(localStorage.getItem(ITEMS_KEY(id)) || "null");
+    return d && Array.isArray(d.items) ? d : null;
+  } catch (e) { return null; }
+}
+function cacheItems() {
+  if (state.device) localStorage.setItem(ITEMS_KEY(state.device), JSON.stringify({ items: state.items }));
+}
+// Lista czeka (kółko ładowania), aż kolejność będzie znana - najwyżej 3 s
+let listWaitTimer = 0;
+function listReady() {
+  clearTimeout(listWaitTimer);
+  const ul = $("pulpit-list");
+  if (!ul.classList.contains("waiting")) return;
+  ul.classList.remove("waiting");
+  ul.classList.add("ready");
+  $("pulpit-loading").classList.add("hidden");
+}
+function listWait() {
+  $("pulpit-list").classList.add("waiting");
+  $("pulpit-list").classList.remove("ready");
+  $("pulpit-loading").classList.remove("hidden");
+  clearTimeout(listWaitTimer);
+  listWaitTimer = setTimeout(listReady, 3000);
+}
+function loadItems(id) {  // z pamięci telefonu; false = trzeba poczekać na serwer
+  const c = id ? cachedItems(id) : null;
+  if (!c) { state.items = DEFAULT_ORDER.map((p) => ({ id: p, on: true })); return false; }
+  applyConfig(c, true);
+  return true;
+}
+
 // Konfiguracja przyszła z serwera (zapamiętana dla tego ekranu)
-function applyConfig(data) {
+function applyConfig(data, fromCache) {
   if (!data || !Array.isArray(data.items)) return;
   const seen = new Set();
   const items = [];
@@ -326,8 +361,12 @@ function applyConfig(data) {
   }
   for (const id of DEFAULT_ORDER) if (!seen.has(id)) items.push({ id, on: true });
   state.items = items;
-  state.haveConfig = true;
+  if (!fromCache) {
+    state.haveConfig = true;
+    cacheItems();
+  }
   renderList();
+  listReady();
 }
 
 let saveTimer = null;
@@ -338,6 +377,7 @@ function save() {
     state.items.find((i) => i.id === "zegar").on = true;
     renderList();
   }
+  cacheItems();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     if (!state.client) return;
@@ -3416,6 +3456,7 @@ function init() {
   if (!acc) { show("view-nokey"); return; }
 
   state.device = localStorage.getItem(DEVICE_KEY);
+  if (!loadItems(state.device)) listWait();
   renderList();
   setupSortable();
   renderHeader();
